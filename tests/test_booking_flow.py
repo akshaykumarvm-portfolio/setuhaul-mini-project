@@ -49,16 +49,29 @@ def test_multi_slot_booking_claims_both_slots(frozen):
     assert c["ok"] and c["cancelled"] == ["APT1014A"]  # the overweight pending D1 booking (A2) is replaced
 
 
-def test_reject_frees_slot_and_hands_off(frozen):
+def test_reject_frees_slot_and_reoffers_without_handoff(frozen):
+    """Rejected, but other slots fit: no hand-off; the rejected slot is never offered to this truck again."""
     q = quote(frozen, "SHP1006")
     h = holds.hold_option(frozen, q["quote_id"], 1)
     r = bookings.request_booking(frozen, h["hold_id"])
     j = bookings.reject(frozen, r["appointment_id"], "Dock crew short at 12:00")
-    assert j["ok"] and j["status"] == "REJECTED" and j["handoff_id"]
+    assert j["ok"] and j["status"] == "REJECTED" and j["handoff_id"] is None and j["driver_alternatives"] > 0
     assert appt(frozen, "APT1006")["is_current"] == 1  # driver still has the old slot
+    assert not handoffs.list_handoffs(frozen)
+    again = quote(frozen, "SHP1006")["options"]
+    assert again and not any(set(o["slot_ids"]) & set(h["slot_ids"]) for o in again)
+    assert any(set(o["slot_ids"]) == set(h["slot_ids"]) for o in quote(frozen, "SHP1012")["options"])
+
+
+def test_reject_hands_off_when_no_other_slot_fits(frozen, monkeypatch):
+    q = quote(frozen, "SHP1006")
+    h = holds.hold_option(frozen, q["quote_id"], 1)
+    r = bookings.request_booking(frozen, h["hold_id"])
+    monkeypatch.setattr(bookings, "find_options", lambda st, **kw: ([], []))   # nothing else fits
+    j = bookings.reject(frozen, r["appointment_id"], "Dock crew short at 12:00")
+    assert j["ok"] and j["handoff_id"] and j["driver_alternatives"] == 0
     hof = handoffs.list_handoffs(frozen)[0]
     assert hof["reason_code"] == "REQUEST_REJECTED" and hof["shipment_id"] == "SHP1006"
-    assert any(set(o["slot_ids"]) == set(h["slot_ids"]) for o in quote(frozen, "SHP1012")["options"])
 
 
 def test_slot_taken_by_another_hold_returns_fresh_options(frozen):
@@ -100,7 +113,7 @@ def test_hold_expires_and_request_refused(frozen):
     assert bookings.request_booking(frozen, h["hold_id"])["code"] == "HOLD_EXPIRED"
 
 
-def test_pending_lapses_and_escalates(frozen):
+def test_pending_lapse_reoffers_without_handoff(frozen):
     q = quote(frozen, "SHP1006")
     h = holds.hold_option(frozen, q["quote_id"], 1)
     r = bookings.request_booking(frozen, h["hold_id"])
@@ -112,7 +125,8 @@ def test_pending_lapses_and_escalates(frozen):
     assert a["appointment_status"] == "CANCELLED"
     assert appt(frozen, "APT1006")["is_current"] == 1
     assert bookings.confirm(frozen, r["appointment_id"])["code"] == "INVALID_STATE"
-    assert any(x["reason_code"] == "PENDING_LAPSED" for x in handoffs.list_handoffs(frozen))
+    assert not any(x["reason_code"] == "PENDING_LAPSED" for x in handoffs.list_handoffs(frozen))  # other slots fit
+    assert quote(frozen, "SHP1006")["options"]
 
 
 def test_pending_cutoff_30_min_before_start(frozen):

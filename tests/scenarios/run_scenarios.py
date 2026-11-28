@@ -338,6 +338,9 @@ def s5(run: Run):
               and not (st["hold"] and "SLOT-JAI-017" in json.dumps(st)), reply[:120])
     code, rj = run.api("neha.jaipur", "POST", f"/bookings/{b['appointment_id']}/reject", {"reason": "SHP1005 will wait for D3 to reopen"})
     run.note("neha.jaipur", f"rejects SHP1005 request -> freed {rj.get('freed_slot_ids')}, re-offer {[x['shipment_id'] for x in rj.get('reoffer', [])]}")
+    run.check("rejected, but other slots fit: no coordinator hand-off (driver gets fresh options instead)",
+              rj.get("handoff_id") is None and rj.get("driver_alternatives", 0) > 0,
+              f"{rj.get('driver_alternatives')} alternatives, hand-off {rj.get('handoff_id')}")
     pri = {"CRITICAL": 4, "HIGH": 3, "NORMAL": 2, "LOW": 1}
     ro = rj.get("reoffer", [])
     run.check("freed slot re-offered, highest priority first", bool(ro) and

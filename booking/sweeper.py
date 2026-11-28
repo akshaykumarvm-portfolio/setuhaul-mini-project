@@ -15,7 +15,7 @@ from booking import clock
 from booking.bookings import pending_expiry, reject
 from booking.clock import fmt_ts
 from booking.common import audit, bump_versions, publish
-from booking.feasibility import find_options, load_state
+from booking.feasibility import find_options, load_state, rejected_slots
 
 log = logging.getLogger(__name__)
 PRIORITY = {"CRITICAL": 0, "HIGH": 1, "NORMAL": 2, "LOW": 3}
@@ -31,7 +31,7 @@ def _reoffers(conn, freed: dict[str, list[str]], now) -> dict[str, list[dict]]:
         hits = []
         for c in sorted(cands, key=lambda r: PRIORITY[r["priority_code"]]):
             st = load_state(conn, c["shipment_id"], now)
-            opts, _ = find_options(st, limit=10)
+            opts, _ = find_options(st, limit=10, exclude_slots=rejected_slots(conn, c["shipment_id"]))
             if any(set(o["slot_ids"]) & set(slots) for o in opts):
                 hits.append({"shipment_id": c["shipment_id"], "priority": c["priority_code"]})
         out[fac] = hits

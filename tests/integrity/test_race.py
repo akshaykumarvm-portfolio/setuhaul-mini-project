@@ -126,8 +126,10 @@ def test_request_race_one_hold(server, conn, racers):
             created += 1
             assert_invariants(conn)
             appt_id = appts.pop()
-            r = httpx.post(f"{server}/bookings/{appt_id}/reject", json={"reason": "race test reset"}, timeout=30)
-            assert r.json()["status"] == "REJECTED"
+            # Reset as a lapse (CANCELLED), not a rejection: a rejected slot is never re-offered to the same truck,
+            # and each synthetic truck races for the same slot again every CLIENTS rounds.
+            r = bookings.reject(conn, appt_id, "race test reset", actor="test", status="CANCELLED")
+            assert r["ok"] and r["status"] == "CANCELLED"
     print(f"\n[request race] {rounds} rounds x {CLIENTS} clients: {created} bookings, "
           f"{created * (CLIENTS - 1)} ALREADY_REQUESTED; invariants clean")
 

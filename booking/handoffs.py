@@ -13,7 +13,7 @@ from datetime import datetime
 from booking import clock
 from booking.clock import fmt_ts
 from booking.common import audit, dumps, err, new_id, ok, publish
-from booking.feasibility import evaluate, find_options, load_state, candidate_runs
+from booking.feasibility import evaluate, find_options, load_state, candidate_runs, rejected_slots
 
 REASON_CODES = {"NO_FEASIBLE_SLOT", "CONTRADICTORY_DATA", "SAFETY", "CAUSE_NOT_FIXED", "PENALTY_OR_CUSTOMER",
                 "DISPUTE", "CLARIFICATION_FAILED", "REQUEST_REJECTED", "PENDING_LAPSED", "APPROVAL_NEEDED",
@@ -57,7 +57,7 @@ def build_record(conn, shipment_id: str, now: datetime, *, latest_finish: dateti
                  summary: str = "", reason_code: str = "OTHER") -> dict:
     st = load_state(conn, shipment_id, now)
     sh = st.shipment
-    opts, excluded = find_options(st, latest_finish=latest_finish)
+    opts, excluded = find_options(st, latest_finish=latest_finish, exclude_slots=rejected_slots(conn, shipment_id))
     cur = conn.execute("SELECT a.appointment_id, a.appointment_status, sl.slot_start_ts, sl.slot_end_ts, d.dock_code"
                        " FROM appointments a JOIN appointment_slots sl USING (slot_id) JOIN docks d ON d.dock_id = sl.dock_id"
                        " WHERE a.shipment_id = %s AND a.is_current = 1", (shipment_id,)).fetchone()

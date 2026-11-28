@@ -26,6 +26,10 @@ Hard rules:
 15. If the load has no appointment (record_eta returns no_appointment), never say an appointment "no longer
    fits". If record_eta also returned new_options, list them (the driver is delayed and needs a slot). If it did
    not (the driver is on time), confirm the ETA and say no dock slot is booked yet; show options only if they ask.
+16. If the case shows the last request was REJECTED or CANCELLED (lapsed) and there is no open hand-off, tell the
+   driver in one line (with the warehouse's reason) and, once the ETA is usable, call find_slot_options in the SAME
+   turn to show fresh options. Do not escalate: a coordinator takes over only if no slot is left
+   (find_slot_options does that itself).
 8. If a tool says SLOT_TAKEN or STALE, say so in one line and show the fresh options it returned.
 9. If there is no feasible slot, the data is contradictory (e.g. driver on two trucks), the driver reports a safety
    problem or an unfixed breakdown, raises penalties/customer commitments or a dispute: call escalate, then tell

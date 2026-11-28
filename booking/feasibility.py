@@ -287,8 +287,15 @@ def candidate_runs(st: FacilityState, dock_id: str) -> list[list[str]]:
     return runs
 
 
+def rejected_slots(conn, shipment_id: str) -> set[str]:
+    """Slots the warehouse already rejected for this truck: never offered to it again."""
+    return {r["slot_id"] for r in conn.execute(
+        "SELECT c.slot_id FROM appointment_slot_claims c JOIN appointments a USING (appointment_id)"
+        " WHERE a.shipment_id = %s AND a.appointment_status = 'REJECTED'", (shipment_id,))}
+
+
 def find_options(st: FacilityState, *, latest_finish: datetime | None = None, after: datetime | None = None,
-                 limit: int = 3) -> tuple[list[dict], list[dict]]:
+                 limit: int = 3, exclude_slots: set[str] | None = None) -> tuple[list[dict], list[dict]]:
     """-> (ranked feasible options, per-dock exclusion reasons). Read-only: reserves nothing."""
     options, excluded = [], []
     for dock_id, dock in sorted(st.docks.items(), key=lambda kv: kv[1]["dock_code"]):
@@ -298,6 +305,8 @@ def find_options(st: FacilityState, *, latest_finish: datetime | None = None, af
             continue
         found, first_block = 0, None
         for run in candidate_runs(st, dock_id):
+            if exclude_slots and exclude_slots.intersection(run):
+                continue
             v = evaluate(st, run, latest_finish)
             if after and v.start < after:
                 continue

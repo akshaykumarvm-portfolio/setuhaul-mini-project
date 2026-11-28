@@ -10,7 +10,7 @@ from datetime import datetime, timedelta
 
 from booking.clock import fmt_ts
 from booking.common import dumps, err, new_id, ok, slot_versions
-from booking.feasibility import find_options, load_state
+from booking.feasibility import find_options, load_state, rejected_slots
 
 QUOTE_TTL_MIN = 10
 
@@ -20,7 +20,8 @@ def build_quote(conn, shipment_id: str, now: datetime, *, thread_id: str | None 
     st = load_state(conn, shipment_id, now)
     if st is None:
         return err("UNKNOWN_SHIPMENT", shipment_id)
-    options, excluded = find_options(st, latest_finish=latest_finish, after=after)
+    options, excluded = find_options(st, latest_finish=latest_finish, after=after,
+                                     exclude_slots=rejected_slots(conn, shipment_id))
     for i, o in enumerate(options, 1):
         o["option_no"] = i
     versions = slot_versions(conn, [s for o in options for s in o["slot_ids"]])

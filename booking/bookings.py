@@ -18,7 +18,7 @@ from booking.clock import fmt_ts, parse_ts
 from booking.common import audit, bump_versions, err, idem_begin, idem_save, lock_slots, new_id, ok, publish
 from booking.config import get_settings
 from booking.eta import effective_eta
-from booking.feasibility import ACTIVE_APPT, check_feasibility
+from booking.feasibility import ACTIVE_APPT, check_feasibility, find_options, load_state, rejected_slots
 
 ACTIVE = list(ACTIVE_APPT)
 
@@ -197,10 +197,17 @@ def reject(conn, appointment_id: str, reason: str, *, actor: str = "coordinator"
         conn.execute("UPDATE appointment_slot_claims SET active = 0 WHERE appointment_id = %s", (appointment_id,))
         bump_versions(conn, slots)
         code = "REQUEST_REJECTED" if status == "REJECTED" else "PENDING_LAPSED"
-        hof = create_handoff(conn, appt["shipment_id"], code, reason, now, actor=actor)
-        audit(conn, now, actor, code, appointment_id, dict(appt), {"status": status, "reason": reason})
+        # A person takes over only if no other slot can be safely offered; otherwise the agent re-offers options
+        # (the rejected slot excluded) the next time the driver writes.
+        st = load_state(conn, appt["shipment_id"], now)
+        alternatives = find_options(st, exclude_slots=rejected_slots(conn, appt["shipment_id"]))[0] if st else []
+        hof = None if alternatives else create_handoff(
+            conn, appt["shipment_id"], code, f"{reason}. No other feasible slot to offer the driver.", now, actor=actor)
+        audit(conn, now, actor, code, appointment_id, dict(appt),
+              {"status": status, "reason": reason, "alternatives": len(alternatives),
+               "handoff_id": hof and hof["handoff_id"]})
     fac = _facility(conn, appt["shipment_id"])
     from booking.sweeper import _reoffers   # who the freed slot now fits, highest priority first (also publishes)
     reoffer = _reoffers(conn, {fac: slots}, clock.now(conn)).get(fac, [])
-    return ok(appointment_id=appointment_id, status=status, freed_slot_ids=slots, handoff_id=hof["handoff_id"],
-              reoffer=reoffer)
+    return ok(appointment_id=appointment_id, status=status, freed_slot_ids=slots,
+              handoff_id=hof and hof["handoff_id"], driver_alternatives=len(alternatives), reoffer=reoffer)
