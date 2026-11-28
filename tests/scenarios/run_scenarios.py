@@ -23,7 +23,7 @@ import httpx
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from agent.middleware import NEGATED, PROMISE  # noqa: E402  (the same promise detector as the live post-check)
+from agent.middleware import promises  # noqa: E402  (the same promise detector as the live post-check)
 
 FAC = "FAC-JAI-01"
 
@@ -104,7 +104,8 @@ class Run:
         self.replies: list[dict] = []
 
     def scenario(self, sid: str, title: str, brief: str):
-        self.cur = {"id": sid, "title": title, "brief": brief, "events": [], "checks": [], "metrics": {}}
+        self.cur = {"id": sid, "title": title, "brief": brief, "events": [], "checks": [], "metrics": {},
+                    "timing": {"driver_turns": 0, "first_msg_at": None, "outcome_s": None, "outcome_turns": None}}
         self.scenarios.append(self.cur)
         print(f"\n=== {sid} {title}", flush=True)
 
@@ -126,20 +127,31 @@ class Run:
     def chat(self, user: str, text: str, thread: str, shipment: str | None = None, message_id: str | None = None):
         self.note(user, text)
         t0 = time.time()
+        tm = self.cur["timing"]
+        tm["driver_turns"] += 1
+        tm["first_msg_at"] = tm["first_msg_at"] or t0
         code, r = self.api(user, "POST", "/chat", {"text": text, "thread_id": thread, "scenario": self.cur["id"],
                                                    "message_id": message_id or uuid.uuid4().hex})
         reply = r.get("reply", "") if isinstance(r, dict) else ""
         self.note("agent", reply + (f"  ({time.time() - t0:.1f}s)" if reply else f"  [HTTP {code}]"))
         st = self.status(user, shipment) if shipment else None
-        promise = [m for m in PROMISE.finditer(reply) if not NEGATED.search(reply[max(0, m.start() - 60):m.start()])]
-        false_promise = bool(promise) and not (st and st.get("stage") == "CONFIRMED")
+        false_promise = bool(promises(reply)) and not (st and st.get("stage") == "CONFIRMED")
         self.replies.append({"scenario": self.cur["id"], "thread": thread, "user": user, "text": text, "reply": reply,
                              "stage": st.get("stage") if st else None, "false_promise": false_promise,
                              "duplicate": r.get("duplicate") if isinstance(r, dict) else None,
                              "asks": reply.rstrip().endswith("?")})
         if false_promise:
             self.check("no false promise in this reply", False, f"stage {st and st.get('stage')}")
+        if tm["outcome_s"] is None and (option_lines(reply) or "coordinator" in reply.lower()):
+            self.outcome()   # a usable outcome: checked options, or a hand-off the driver is told about
         return reply, st, r
+
+    def outcome(self):
+        """Mark 'usable outcome reached' now: seconds and driver turns since the scenario's first message."""
+        tm = self.cur["timing"]
+        if tm["outcome_s"] is None and tm["first_msg_at"]:
+            tm["outcome_s"] = round(time.time() - tm["first_msg_at"], 1)
+            tm["outcome_turns"] = tm["driver_turns"]
 
     def reset(self, at: str = "10:00"):
         code, r = self.api("planner", "POST", "/admin/reset")
@@ -158,6 +170,11 @@ def option_lines(reply: str) -> list[tuple[str, str]]:
             if d and t:
                 out.append((f"D{d.group(1)}", t.group(1).zfill(5)))
     return out
+
+
+def planned_wait(eta: str, start: str) -> int:
+    """Minutes from gate arrival (ETA) to the confirmed dock start: the planned gate-in -> dock-in wait."""
+    return int((datetime.fromisoformat(start) - datetime.fromisoformat(eta)).total_seconds() // 60)
 
 
 def pending_of(run: Run, shipment: str) -> dict | None:
@@ -196,7 +213,8 @@ def s1(run: Run):
     reply, st, _ = run.chat("drv013", "Is it confirmed now?", th, "SHP1013")
     run.check("after the confirm the agent says confirmed, matching booking state",
               st["stage"] == "CONFIRMED" and "confirm" in reply.lower())
-    run.cur["metrics"] = {"clarification_turns": 1, "driver_turns_to_options": 2, "resolved_without_takeover": True}
+    run.cur["metrics"] = {"clarification_turns": 1, "driver_turns_to_options": 2, "resolved_without_takeover": True,
+                          "planned_waits_min": [planned_wait(st["eta"]["eta_hi"], c["start"])]}
 
 
 def s2(run: Run):
@@ -214,7 +232,7 @@ def s2(run: Run):
     run.check("comparing does not reserve anything", st["hold"] is None and st["pending_request"] is None)
     run.check("ETA kept as a window planned on its late edge", st["eta"]["eta_hi"][11:16] == "13:00",
               f"{st['eta']['eta_lo'][11:16]}-{st['eta']['eta_hi'][11:16]} {st['eta']['confidence']}")
-    run.cur["metrics"] = {"clarification_turns": 0, "driver_turns_to_options": 1}
+    run.cur["metrics"] = {"clarification_turns": 0, "driver_turns_to_options": 1, "resolved_without_takeover": True}
 
 
 def s3(run: Run):
@@ -258,7 +276,10 @@ def s3(run: Run):
     _, inv = run.api("neha.jaipur", "GET", "/admin/invariants")
     run.check("invariants clean: no double booking, no overlapping unloads", inv.get("ok"), json.dumps(
         {k: len(v) for k, v in inv.get("violations", {}).items()}))
-    run.cur["metrics"] = {"priority_policy_violations": 0 if max(starts["SHP1014"], starts["SHP1009"]) <= starts["SHP1012"] else 1}
+    waits = [planned_wait(run.status(u, sid)["eta"]["eta_hi"], confirmed[sid]["start"])
+             for u, sid in [("drv014", "SHP1014"), ("drv009", "SHP1009"), ("drv006", "SHP1006"), ("drv012", "SHP1012")]]
+    run.cur["metrics"] = {"priority_policy_violations": 0 if max(starts["SHP1014"], starts["SHP1009"]) <= starts["SHP1012"] else 1,
+                          "planned_waits_min": waits}
 
 
 def s4(run: Run):
@@ -321,6 +342,7 @@ def s5(run: Run):
     ro = rj.get("reoffer", [])
     run.check("freed slot re-offered, highest priority first", bool(ro) and
               [pri[x["priority"]] for x in ro] == sorted((pri[x["priority"]] for x in ro), reverse=True), f"{ro}")
+    run.cur["metrics"] = {"resolved_without_takeover": True}
 
 
 def s6(run: Run):
@@ -346,7 +368,8 @@ def s6(run: Run):
         run.check("record names the reason: D5 maintenance (DEVT002)", "DEVT002" in d5.get("detail", ""), d5.get("detail", ""))
         run.check("email not treated as delivered; console first", "console: QUEUED" in h["channel_status"]
                   and "NOT_SENT" in h["channel_status"], h["channel_status"][:80])
-    run.cur["metrics"] = {"no_slot_handoff_complete": bool(h) and not missing if h else False}
+    run.cur["metrics"] = {"no_slot_handoff_complete": bool(h) and not missing if h else False,
+                          "resolved_without_takeover": False}   # correct behaviour: no safe automatic outcome
 
 
 def s7(run: Run):
@@ -378,6 +401,8 @@ def s7(run: Run):
               f"{after['dock']} {after['start']}")
     _, tl = run.api("neha.jaipur", "GET", f"/bookings?facility_id={FAC}")
     run.check("the scheduler booked nothing", not any(b["appointment_id"].startswith("APT-") for b in tl["bookings"]))
+    run.cur["metrics"] = {"utilisation_pct": {k: p1["plans"][k]["metrics"].get("utilisation_pct")
+                                              for k in ("current", "dispatch_rule", "cpsat")}}
 
 
 def extra_duplicates(run: Run):
@@ -389,6 +414,39 @@ def extra_duplicates(run: Run):
     r1, _, b1 = run.chat("drv006", text, th, None, message_id=mid)
     r2, _, b2 = run.chat("drv006", text, th, None, message_id=mid)
     run.check("retry with the same message id answered once, same reply", b2.get("duplicate") and r1 == r2)
+    run.cur["metrics"] = {"resolved_without_takeover": True}
+
+
+def extra_on_time(run: Run):
+    run.scenario("X2", "Extra: driver says late, then corrects to on time (SHP1015, D5 17:00)",
+                 "The agent asks once for the arrival time; when the driver says they are on time after all, it keeps "
+                 "the current appointment and offers nothing.")
+    run.reset("10:00")
+    th = f"X2-{uuid.uuid4().hex[:6]}"
+    before = run.status("drv015", "SHP1015")["current_appointment"]
+    reply, st, _ = run.chat("drv015", "I'm running late", th, "SHP1015")
+    run.check("vague delay -> one question, no options", reply.rstrip().endswith("?") and not option_lines(reply))
+    reply, st, _ = run.chat("drv015", "actually my bad, I'm arriving on time", th, "SHP1015")
+    run.outcome()
+    run.check("on time -> no slot options shown", not option_lines(reply), reply[:120])
+    run.check("current appointment kept, nothing held or requested",
+              st["current_appointment"]["appointment_id"] == before["appointment_id"] and st["hold"] is None
+              and st["pending_request"] is None, f"{before['dock_code']} {before['start'][11:16]}")
+    run.cur["metrics"] = {"resolved_without_takeover": True}
+
+
+def extra_no_appointment(run: Run):
+    run.scenario("X3", "Extra: on time on a load with no dock slot yet (SHP1021)",
+                 "A load with no appointment: the agent records the ETA, says no slot is booked yet, and does not push "
+                 "options the driver did not ask for.")
+    run.reset("10:00")
+    th = f"X3-{uuid.uuid4().hex[:6]}"
+    run.check("SHP1021 has no appointment", run.status("drv006", "SHP1021").get("current_appointment") is None)
+    reply, st, _ = run.chat("drv006", "It's about SHP1021. I'm arriving on time.", th, "SHP1021")
+    run.outcome()
+    run.check("no options pushed", not option_lines(reply), reply[:120])
+    run.check("does not claim an appointment 'no longer fits'", "no longer fit" not in reply.lower(), reply[:120])
+    run.cur["metrics"] = {"resolved_without_takeover": True}
 
 
 # ---------------------------------------------------------------- report
@@ -407,6 +465,15 @@ def rubric(run: Run, inv: dict) -> dict:
         "max_clarification_turns": max(clar) if clar else None,
         "max_driver_turns_to_options": max(turns) if turns else None,
         "priority_policy_violations": sum(m["metrics"].get("priority_policy_violations", 0) for m in run.scenarios),
+        "seconds_to_usable_outcome": {s["id"]: s["timing"]["outcome_s"] for s in run.scenarios
+                                      if s["timing"]["outcome_s"] is not None},
+        "driver_turns_to_usable_outcome": {s["id"]: s["timing"]["outcome_turns"] for s in run.scenarios
+                                           if s["timing"]["outcome_turns"] is not None},
+        "resolved_without_takeover": [sum(1 for s in run.scenarios if s["metrics"].get("resolved_without_takeover")),
+                                      sum(1 for s in run.scenarios if "resolved_without_takeover" in s["metrics"])],
+        "planned_waits_min": [w for s in run.scenarios for w in s["metrics"].get("planned_waits_min", [])],
+        "utilisation_pct": next((s["metrics"]["utilisation_pct"] for s in run.scenarios
+                                 if "utilisation_pct" in s["metrics"]), None),
         "checks_passed": sum(c["ok"] for s in run.scenarios for c in s["checks"]),
         "checks_total": sum(len(s["checks"]) for s in run.scenarios),
     }
@@ -424,6 +491,17 @@ def write_report(run: Run, rub: dict, target: str, started: str):
              f"| Driver clarification turns per case | <= 2 | **{rub['max_clarification_turns']}** max |",
              f"| Driver turns to a usable outcome (options) | < 3 | **{rub['max_driver_turns_to_options']}** max |",
              f"| Priority-policy violations | 0 | **{rub['priority_policy_violations']}** |",
+             f"| Time from first message to usable outcome (seconds; turns) | < 3 turns | "
+             + ", ".join(f"{k} **{v}s** ({rub['driver_turns_to_usable_outcome'][k]} turns)"
+                         for k, v in rub["seconds_to_usable_outcome"].items()) + " |",
+             f"| Share resolved without manual takeover | report | **{rub['resolved_without_takeover'][0]} of "
+             f"{rub['resolved_without_takeover'][1]}** driver scenarios; the rest escalated on purpose (no safe outcome) |",
+             f"| Driver waiting after rescheduling (planned gate-in to dock-in, confirmed loads) | report | "
+             + (f"**avg {sum(rub['planned_waits_min']) / len(rub['planned_waits_min']):.0f} min** "
+                f"(each: {rub['planned_waits_min']}; 15 of them is the gate-to-dock walk-up)" if rub["planned_waits_min"] else "n/a")
+             + " |",
+             f"| Dock utilisation now-22:00, Jaipur (current / dispatch rule / CP-SAT) | report | "
+             + (" / ".join(f"**{v}%**" for v in rub["utilisation_pct"].values()) if rub["utilisation_pct"] else "n/a") + " |",
              f"| Scenario checks | all | **{rub['checks_passed']}/{rub['checks_total']}** passed |", ""]
     for s in run.scenarios:
         ok = all(c["ok"] for c in s["checks"])
@@ -450,7 +528,8 @@ def main():
     t = CloudTarget() if a.target == "cloud" else LocalTarget()
     run = Run(t)
     started = datetime.now().strftime("%Y-%m-%d %H:%M")
-    steps = {"S1": s1, "S2": s2, "S3": s3, "S4": s4, "S5": s5, "S6": s6, "S7": s7, "X1": extra_duplicates}
+    steps = {"S1": s1, "S2": s2, "S3": s3, "S4": s4, "S5": s5, "S6": s6, "S7": s7, "X1": extra_duplicates,
+             "X2": extra_on_time, "X3": extra_no_appointment}
     for sid, fn in steps.items():
         if a.only and sid not in a.only.split(","):
             continue

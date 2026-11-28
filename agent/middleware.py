@@ -26,7 +26,15 @@ PROMISE = re.compile(
     r"|(?:is|are|has been|have been|now)\s+(?:officially\s+)?(?:booked|confirmed)"
     r"|(?:booking|slot|appointment)\s+(?:is\s+)?confirmed"
     r"|confirmed\s*:)", re.I)
-NEGATED = re.compile(r"\b(not|isn't|aren't|yet to be|until|once|when|after|waiting)\b[^.]{0,40}$", re.I)
+NEGATED = re.compile(r"\b(not|nothing|never|isn't|aren't|yet to be|until|once|when|after|waiting)\b[^.]{0,40}$"
+                     r"|\bno\s+(?:[\w-]+\s+){0,3}$", re.I)   # "No dock slot is booked yet"
+NOT_YET = re.compile(r"^\s+yet\b", re.I)                      # "...is booked yet"
+
+
+def promises(text: str) -> list[re.Match]:
+    """Phrases claiming a booking/confirmation, minus negated ones ("not booked", "no slot is booked yet")."""
+    return [m for m in PROMISE.finditer(text)
+            if not NEGATED.search(text[max(0, m.start() - 60):m.start()]) and not NOT_YET.match(text[m.end():])]
 DOCK = re.compile(r"\bD([1-9])\b")
 HANDOFF_TALK = re.compile(r"\b(pass|passed|passing|hand|handed|handing|escalat\w*|forward\w*)\b[^.]{0,40}\b(coordinator|warehouse team|supervisor|shift manager)", re.I)
 FALLBACK = ("I couldn't finish that safely, so I've passed your case to the warehouse coordinator. "
@@ -110,14 +118,18 @@ class ReplyPostCheck(AgentMiddleware[CaseState, AgentContext]):
         text = _text(last)
         problems = []
         status = None
-        promise = [m for m in PROMISE.finditer(text) if not NEGATED.search(text[max(0, m.start() - 60):m.start()])]
-        if promise:
+        if promises(text):
             status = runtime.context.client.status(state["shipment_id"]) if state.get("shipment_id") else None
             if not (status and status.get("ok") and status["stage"] == "CONFIRMED"):
                 problems.append(f"claims a booking but stage is {status.get('stage') if status else 'unknown'}")
         tool_text = " ".join(_text(m) for m in msgs if isinstance(m, ToolMessage))
         for d in sorted(set(DOCK.findall(text))):
-            if f'"D{d}"' not in tool_text and f"D{d}:" not in tool_text and f"D{d} " not in tool_text:
+            if f'"D{d}"' in tool_text or f"D{d}:" in tool_text or f"D{d} " in tool_text:
+                continue
+            # the case state the model was given (current appointment, pending request) is booking-service truth too
+            if status is None and state.get("shipment_id"):
+                status = runtime.context.client.status(state["shipment_id"])
+            if not (status and status.get("ok") and f'"D{d}"' in json.dumps(status)):
                 problems.append(f"names dock D{d} that no tool returned")
         if HANDOFF_TALK.search(text) and not state.get("escalated") and state.get("shipment_id"):
             # the reply promises a hand-off: make it true in code rather than trusting the model to have called it

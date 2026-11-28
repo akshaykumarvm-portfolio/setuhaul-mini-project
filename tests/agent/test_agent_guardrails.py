@@ -301,13 +301,53 @@ def test_on_time_driver_still_fits_current_slot(client_factory, booking_api):
     assert r["ok"] and r["current_appointment"]["still_fits"] is True, r
 
 
-def test_no_appointment_does_not_push_options(make_intake, booking_api):
-    """A load with no dock slot: recording an ETA must not auto-fetch options (the driver didn't ask)."""
+def _no_slot_turn(intake, booking_api, thread, facts):
+    """SHP1021 has no dock slot; record a 14:00 ETA with the given extracted facts."""
+    from agent.tools import AgentContext
     assert booking_api.get("/shipments/SHP1021/status").json().get("current_appointment") is None
+    booking_api.post("/threads", json={"driver_id": "DRV006", "thread_id": thread})
+    return intake.agent.invoke({"messages": [("human", "SHP1021, gate at 14:00")], "facts": facts},
+                               config={"configurable": {"thread_id": thread}},
+                               context=AgentContext(driver_id="DRV006", thread_id=thread,
+                                                    client=intake.client_factory("DRV006"),
+                                                    sim_now="2026-08-04T10:00:00+05:30"))
+
+
+def test_no_slot_on_time_driver_gets_no_options(make_intake, booking_api):
+    """No dock slot and the driver is on time: record the ETA, push no options (they didn't ask)."""
     intake, _ = make_intake([
         ai("", ("link_shipment", {"shipment_ref": "SHP1021"})),
         ai("", ("record_eta", {"eta_lo": "14:00", "eta_hi": "14:00", "confidence": "MEDIUM"})),
         ai("Noted, ETA 14:00. No dock slot is booked yet."),
     ])
-    r = turn(intake, "DRV006", "SHP1021, arriving on time at 14:00", "T30")
-    assert not r["state"].get("quote_id") and "1. Dock" not in r["reply"], r["reply"]
+    out = _no_slot_turn(intake, booking_api, "T30", {"on_time": True})
+    assert not out.get("quote_id") and "1. Dock" not in out["messages"][-1].content
+
+
+def test_no_slot_delayed_driver_gets_options_without_an_extra_turn(make_intake, booking_api):
+    """No dock slot and the driver is delayed: options come with the ETA, no 'want to see options?' turn."""
+    intake, _ = make_intake([
+        ai("", ("link_shipment", {"shipment_ref": "SHP1021"})),
+        ai("", ("record_eta", {"eta_lo": "14:00", "eta_hi": "14:00", "confidence": "MEDIUM"})),
+        ai("Noted, ETA 14:00."),
+    ])
+    out = _no_slot_turn(intake, booking_api, "T31", {"delay_minutes": 60})
+    assert out.get("quote_id") and "1. Dock" in out["messages"][-1].content
+
+
+def test_promise_detector_ignores_negated_claims():
+    from agent.middleware import promises
+    for ok in ["No dock slot is booked yet.", "You don't have a slot booked yet.", "You are not booked.",
+               "Nothing is confirmed until the warehouse says so."]:
+        assert not promises(ok), ok
+    for bad in ["You are booked on D2 at 12:00.", "Your slot is confirmed.", "No worries, you are booked."]:
+        assert promises(bad), bad
+
+
+def test_post_check_allows_the_current_appointment_from_case_state(make_intake, booking_api):
+    """Confirming an on-time driver's slot names its dock; that comes from the booking service, not a guess."""
+    cur = booking_api.get("/shipments/SHP1006/status").json()["current_appointment"]
+    reply = f"Your appointment on {cur['dock_code']} at {cur['start'][11:16]} still stands."
+    intake, _ = make_intake([ai("", ("link_shipment", {"shipment_ref": "SHP1006"})), ai(reply)])
+    r = turn(intake, "DRV006", "SHP1006, I'm on time", "T40")
+    assert r["reply"] == reply

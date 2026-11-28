@@ -108,10 +108,14 @@ def record_eta(runtime: ToolRuntime[AgentContext, CaseState], eta_lo: str | None
                               thread_id=ctx.thread_id)
     update = {"eta_confidence": conf if r.get("ok") else st.get("eta_confidence")}
     cur = r.get("current_appointment") if r.get("ok") else None
+    on_time = bool((st.get("facts") or {}).get("on_time"))
     if r.get("ok") and cur is None:
-        r["no_appointment"] = {"note": "This load has no dock slot yet. Do not say an appointment 'no longer fits'. "
-                                       "Confirm the ETA; show options only if the driver asks for a slot."}
-    if r.get("ok") and conf != "LOW" and cur is not None and not cur.get("still_fits"):
+        r["no_appointment"] = {"note": "This load has no dock slot yet. Never say an appointment 'no longer fits'."
+                               + (" The driver says they are on time: confirm the ETA and that no slot is booked; "
+                                  "show options only if they ask." if on_time else "")}
+    # Show options now (no extra turn) when a delayed truck can't make its slot, or has none. An on-time driver
+    # with no slot is told so and asked nothing more: options only if they ask (find_slot_options).
+    if r.get("ok") and conf != "LOW" and (not cur.get("still_fits") if cur else not on_time):
         # the slot no longer works and the ETA is usable: show options now, don't spend a turn asking
         q = ctx.client.quote(st["shipment_id"], ctx.thread_id, None, None)
         if q.get("ok"):
