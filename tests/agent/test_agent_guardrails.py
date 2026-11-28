@@ -299,3 +299,15 @@ def test_on_time_driver_still_fits_current_slot(client_factory, booking_api):
     r = bc.record_eta(shipment_id="SHP1006", eta_lo=hint.eta_lo, eta_hi=hint.eta_hi, confidence=hint.confidence,
                       source_text="arriving on time")
     assert r["ok"] and r["current_appointment"]["still_fits"] is True, r
+
+
+def test_no_appointment_does_not_push_options(make_intake, booking_api):
+    """A load with no dock slot: recording an ETA must not auto-fetch options (the driver didn't ask)."""
+    assert booking_api.get("/shipments/SHP1021/status").json().get("current_appointment") is None
+    intake, _ = make_intake([
+        ai("", ("link_shipment", {"shipment_ref": "SHP1021"})),
+        ai("", ("record_eta", {"eta_lo": "14:00", "eta_hi": "14:00", "confidence": "MEDIUM"})),
+        ai("Noted, ETA 14:00. No dock slot is booked yet."),
+    ])
+    r = turn(intake, "DRV006", "SHP1021, arriving on time at 14:00", "T30")
+    assert not r["state"].get("quote_id") and "1. Dock" not in r["reply"], r["reply"]
