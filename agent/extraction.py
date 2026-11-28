@@ -118,11 +118,15 @@ def has_explicit_time(text: str | None) -> bool:
     return bool(text and EXPLICIT_TIME.search(text))
 
 
+GATE_TO_DOCK_MIN = 15   # mirrors booking.config gate_to_dock_min: dock start = gate arrival + this
+
+
 def planned_eta_of(ctx_shipment: dict | None) -> datetime | None:
+    """Planned GATE arrival: the latest gate time that still makes the current slot, else the ETA on record."""
     if not ctx_shipment:
         return None
     appt = ctx_shipment.get("current_appointment")
     if appt and appt.get("start"):
-        return parse_ts(appt["start"])
+        return parse_ts(appt["start"]) - timedelta(minutes=GATE_TO_DOCK_MIN)
     eta = (ctx_shipment.get("eta") or {}).get("eta_hi")
     return parse_ts(eta) if eta else None

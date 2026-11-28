@@ -285,3 +285,17 @@ def test_explicit_time_detector():
     from agent.extraction import has_explicit_time
     assert has_explicit_time("reaching the gate at 11:10") and has_explicit_time("around 6 pm") and has_explicit_time("by 18.30")
     assert not has_explicit_time("late by 45 minutes") and not has_explicit_time("maybe an hour more")
+
+
+def test_on_time_driver_still_fits_current_slot(client_factory, booking_api):
+    """'Arriving on time' must resolve to a gate time that makes the slot (slot start - gate-to-dock), not the
+    slot start itself: dock start = gate + 15 min, so ETA = slot start would always 'no longer fit'."""
+    from agent.extraction import planned_eta_of
+    booking_api.post("/admin/clock", json={"sim_ts": "2026-08-04T09:30:00+05:30", "rate": 0})
+    bc = client_factory("DRV006")
+    ship = next(s for s in bc.driver_context("DRV006")["shipments"] if s["shipment_id"] == "SHP1006")
+    hint = resolve_eta(DriverMessage(intent="GENERAL_QUESTION", on_time=True),
+                       parse_ts("2026-08-04T09:30:00+05:30"), planned_eta_of(ship))
+    r = bc.record_eta(shipment_id="SHP1006", eta_lo=hint.eta_lo, eta_hi=hint.eta_hi, confidence=hint.confidence,
+                      source_text="arriving on time")
+    assert r["ok"] and r["current_appointment"]["still_fits"] is True, r
