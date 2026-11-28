@@ -15,3 +15,5 @@ Each hand-in is one Markdown document. Read them in order; each links to its sup
 Raw evidence (generated, not hand-written) lives in [../evidence/](../evidence/): the full scenario transcripts
 (`phase6_scenarios.md` / `.json`), the test-suite output (`final_test_output.txt`) and the scheduler comparison
 (`phase5_comparison.md`).
+
+**Submission form:** [SetuHaul_submission.pdf](SetuHaul_submission.pdf) (the course template, filled in, with links to each hand-in).
