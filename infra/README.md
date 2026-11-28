@@ -44,8 +44,4 @@ If your IP changes: `aws ec2 authorize-security-group-ingress --group-name setuh
 | CloudFront, Cognito (Lite, < 10k users) | free tier | free tier |
 | AgentCore Runtime | per use: cents for a demo session | $0 |
 
-## History
 
-The first attempt used account 611597330436 (Free plan). It sits in this account's AWS Organization
-(`o-mvhgz7rhpw`), whose service control policies block EC2, RDS, ECS, S3 bucket creation and more for
-Free-plan member accounts. Only a budget (`setuhaul-20usd`) was created there; it costs nothing.
