@@ -1,7 +1,7 @@
 # SetuHaul FDE prototype
 
 Driver delay conversations + dock re-slotting without infeasible or conflicting promises.
-**The LLM talks, code decides.** Spec: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · **How to test it end to end: [docs/TESTING.md](docs/TESTING.md)** · **Readout: [docs/READOUT.md](docs/READOUT.md)** · **Hand-ins: [docs/handin/](docs/handin/README.md)**
+**The LLM talks, code decides.** Spec: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · **How to test it end to end: [docs/TESTING.md](docs/TESTING.md)** · **Readout: [docs/handin/6_client_readout.md](docs/handin/6_client_readout.md)** · **Hand-ins: [docs/handin/](docs/handin/README.md)**
 
 ## Status
 
@@ -12,7 +12,7 @@ Driver delay conversations + dock re-slotting without infeasible or conflicting 
 | 3 | LangChain agent, intake, middleware, Redis checkpointer, LangSmith, AgentCore entrypoint | done (local); deployed on AgentCore in phase 4; output in [docs/evidence/phase3_test_output.txt](docs/evidence/phase3_test_output.txt) |
 | 4 | React driver chat + ops console, Cognito, CloudFront, AgentCore | done; **deployed**; output in [docs/evidence/phase4_test_output.txt](docs/evidence/phase4_test_output.txt) |
 | 5 | CP-SAT scheduler vs dispatch-rule baseline | done; comparison in [docs/evidence/phase5_comparison.md](docs/evidence/phase5_comparison.md), tests in [docs/evidence/phase5_test_output.txt](docs/evidence/phase5_test_output.txt) |
-| 6 | Scripted scenario run, brief steps 1-7 | done; **40/40 checks on AWS, twice**: [docs/evidence/phase6_scenarios.md](docs/evidence/phase6_scenarios.md) |
+| 6 | Scripted scenario run, brief steps 1-7 (+ duplicates, on-time correction, no-slot load) | done; **47/47 checks on AWS (28 Nov 2026)**: [docs/handin/4_scenario_run.md](docs/handin/4_scenario_run.md) |
 
 ## Changes from the spec (agreed with the project owner)
 

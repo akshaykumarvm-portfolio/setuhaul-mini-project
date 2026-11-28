@@ -1,8 +1,8 @@
 # Hand-in 2 · Decision register
 
 > What this shows (brief): *your answer, reason and evidence for each of the decisions in this brief.*
-> Evidence is real output: transcripts from the deployed system (scenario run of 15 Nov 2026, 40/40 checks,
-> [full report](../evidence/phase6_scenarios.md)), code output on the supplied snapshot, and the test suite.
+> Evidence is real output: transcripts from the deployed system (scenario runs of 15 Nov, 40/40 checks, and 28 Nov 2026, 47/47 checks,
+> [hand-in 4](4_scenario_run.md)), code output on the supplied snapshot, and the test suite.
 > Simulated time is 4 Aug 2026; "now" is 10:00 unless stated.
 
 **The rule behind every answer:** the LLM talks; deterministic code decides; the database is the last guard; a
@@ -82,6 +82,10 @@ dispatcher" (`link_shipment` returns `CANCELLED`).
 | Stated range ("12:30-13:00") | the range | MEDIUM | Options planned on the **late edge** |
 | Relative delay ("late by an hour") | plan + delay | **LOW** | One question for the arrival time |
 | Repair time ("tyre fixed in 30 min") | - | **LOW** | "Once it's fixed, what time will you reach the gate?" |
+| On time, no clock time ("arriving on time") | the plan | MEDIUM | Current appointment confirmed; **no options offered** |
+
+"Plan" is the **gate** time that still makes the current slot: slot start minus the 15-minute gate-to-dock walk-up
+(a 11:00 slot means the gate by 10:45). With no slot booked, it is the ETA on record.
 
 Precedence: gate-in > ops override > warehouse estimate > latest driver update > shipment record > plan. Records
 stamped after "now" are ignored. Feasibility always plans on `eta_hi + 15 min` (gate-to-dock). The model may not
@@ -89,16 +93,19 @@ record more certainty than code resolved; if extraction is unavailable (a provid
 an explicit clock time may be recorded above LOW. A LOW ETA cannot be held or requested.
 
 **Why.** `v_latest_eta` ranks by recency only and stored "late by one hour" as an exact 11:00 (audit A12). A repair
-time is not an arrival time.
+time is not an arrival time. An earlier version took "plan" to be the slot start; live testing (28 Nov) showed the
+cost: a driver who said "on time" was told their 11:00 slot no longer fitted, because arriving at 11:00 means docking
+at 11:15. Measuring the plan at the gate fixed it, and "late by an hour" is now 15 minutes more accurate too.
 
 **Evidence: the rule applied to real messages** (code output, message at 10:00):
 
 | Message | Result |
 | --- | --- |
-| THR003 "I am late by one hour." | window 12:00-12:00, **LOW**, basis "plan 11:00 + 60 min (relative delay only)"; asks "Does that mean you'll reach the gate around 12:00, or could the delay keep growing?" |
+| THR003 "I am late by one hour." (11:00 slot) | window 11:45-11:45, **LOW**, basis "plan 10:45 + 60 min (relative delay only)"; asks "Does that mean you'll reach the gate around 11:45, or could the delay keep growing?" |
 | THR011 "between 12:30 and 13:00" | window 12:30-13:00, **MEDIUM**, "stated range; planning on the late edge" -> earliest dock 13:15 |
 | THR001 "Reaching around 11:20" | 11:20, **HIGH** -> earliest dock 11:35 |
 | "Tyre fixed in 30 min" | **LOW**, "repair estimate, not an arrival time"; asks "Once it's fixed, what time do you expect to reach the gate?" |
+| "Actually I'm arriving on time" (11:00 slot) | 10:45, **MEDIUM**, "driver says on time; plan 10:45" -> earliest dock 11:00, slot still fits, no options (scenario X2) |
 
 ---
 
@@ -156,7 +163,7 @@ the version, so at pick time the system knows whether the option changed (`STALE
 | **Held** | Driver picks a number they saw | 5-min hold, feasibility re-checked under row locks | "I have held Dock D2 for you from 12:00 to 13:00. This hold will expire in 5 minutes." |
 | **Requested** | Driver says yes | PENDING appointment, `is_current = 0`, replaces the old one; claims block the slots; **old slot stays current** | "Requested, waiting for the warehouse. Keep your current slot until I confirm." |
 | **Confirmed** | Coordinator presses Confirm (feasibility re-checked) | One transaction: old -> CANCELLED, new -> CONFIRMED + current | "Yes, your booking for Dock D2 from 12:00 to 13:00 is confirmed." |
-| **Lapsed / rejected -> hand-off** | Sweeper (15 min after request or 30 min before start, never under 5 min) or coordinator | Slots freed, re-offered by priority, hand-off record | "Request rejected: <reason>" on the trip card; old slot kept |
+| **Lapsed / rejected** | Sweeper (15 min after request or 30 min before start, never under 5 min) or coordinator | Slots freed and re-offered by priority; the rejected slot is never offered to this truck again; **fresh options** to the driver, and a hand-off only if none fit | The reason in one line plus fresh options; old slot kept |
 
 Asked "So am I booked now?" while pending, the agent answered: "Your request for Dock D2 from 12:00 to 13:00 is
 pending confirmation from the warehouse. You will keep your current slot until it is confirmed." A reply claiming
@@ -209,7 +216,7 @@ arrive); after SHP1006 reports 12:40 the proposal moves it **D4 12:00 -> D3 13:0
 | Case | Mechanism | Replayed case (deployed system) |
 | --- | --- | --- |
 | **Stale option** | Slot versions in the quote; hold re-checks under row locks | S5: DRV004 is shown D2 10:00 (freed by cancelled APT1008); the coordinator gives it to SHP1005 by phone; DRV004 says "Option 1 please" -> "Sorry, that slot was just taken. Here are the updated options, not reserved yet: 1. Dock D2, 12:00-13:00 ..." |
-| **Cancellation** | Freed slots re-offered to open exceptions they fit, highest priority first; event to the console | S5: coordinator rejects SHP1005's request -> freed SLOT-JAI-017/018 -> re-offer [SHP1004 (NORMAL), SHP1003 (LOW)] |
+| **Cancellation / rejection** | Freed slots re-offered to open exceptions they fit, highest priority first; event to the console. The rejected truck gets fresh options (its rejected slot excluded); a coordinator hand-off only if none fit | S5: coordinator rejects SHP1005's request -> freed SLOT-JAI-017/018 -> re-offer [SHP1004 (NORMAL), SHP1003 (LOW)]; SHP1005 still has other slots, so **no hand-off** |
 | **Duplicate message** | Redis `SET NX` on message id and on driver + text + 2-min bucket; unique index on channel message id | X1: THR001's text sent twice with one message id -> answered once (0.3 s, same reply); THR009-style retry with a new id also caught (test) |
 | **Retry of a write** | Idempotency key on every write tool; advisory lock per key | Test: the same hold/request key twice -> one hold, one pending request, identical reply |
 
@@ -273,8 +280,15 @@ earlier, it is re-offered.
 | Contradictory data (driver on two trucks, A8) | **Takeover**; booking blocked | `shipment_flags` -> feasibility |
 | Driver safety, breakdown not fixed, penalties/customer commitments, disputes | **Takeover** | Prompt rule -> `escalate`; a promised hand-off is created in code if the model forgot |
 | Two failed clarifications | **Takeover** | `TurnOutcome` middleware |
-| Request rejected or lapsed | Hand-off record | `bookings.reject` / sweeper |
+| Request rejected or lapsed | **Takeover only if no other slot fits**; otherwise the agent re-offers fresh options | `bookings.reject` / sweeper |
 | Agent stopped by call limits, model/gateway outage | Fixed reply + hand-off | `TurnOutcome`, intake |
+| Two drivers pick the same slot | **No person needed**: the database lets one win; the other gets `SLOT_TAKEN` + fresh options | Row locks + unique indexes (hand-in 5) |
+
+**Principle.** A coordinator is brought in when the system **cannot safely assign a slot** (none fits, the data
+contradicts itself, a slot needs approval) or when the brief reserves the decision for a person (safety, penalties,
+disputes), plus the safety nets for agent failure. Ordinary contention (a slot taken, a request turned down while other
+slots fit) is resolved automatically with fresh options. Changed 28 Nov: rejections and lapses used to hand off
+every time, even when other slots were free.
 
 The agent never decides alone whether two drivers can share capacity, whether a vehicle fits a dock, how scarce
 capacity is ranked, or whether a booking is committed: each is code or a person.
@@ -287,7 +301,7 @@ capacity is ranked, or whether a booking is committed: each is code or a person.
 
 **Answer.** Attack it through the real HTTP API and then check the database with invariant queries.
 
-**Evidence: concurrency test and result** (`tests/integrity/test_race.py`, [output](../evidence/phase6_test_output.txt)):
+**Evidence: concurrency test and result** (`tests/integrity/test_race.py`, [output](../evidence/final_test_output.txt); full write-up in [hand-in 5](5_integrity_proof.md)):
 
 ```
 [threads]       100 rounds x 10 clients: 100 holds granted, 900 SLOT_TAKEN, 0 double holds; invariants clean

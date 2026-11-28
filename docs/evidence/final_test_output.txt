@@ -1,0 +1,8 @@
+# Full test suite, 2026-11-28 11:52 (python -m pytest -s)
+
+[threads] 100 rounds x 10 clients: 100 holds granted, 900 SLOT_TAKEN, 0 double holds; invariants clean
+[processes] 100 rounds x 10 clients: 100 holds granted, 900 SLOT_TAKEN, 0 double holds; invariants clean
+[request race] 20 rounds x 10 clients: 20 bookings, 180 ALREADY_REQUESTED; invariants clean
+[db guard] direct inserts bypassing app checks: exactly 1 claim per round; invariants clean
+
+99 passed in 519.72s (0:08:39)

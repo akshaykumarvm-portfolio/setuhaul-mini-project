@@ -42,9 +42,10 @@ One driver message, end to end (`agent/intake.py`, `agent/graph.py`, `agent/midd
    `chat_messages.external_message_id` catches anything Redis misses.
 3. **Rate limit** 20 messages/minute per driver. **Store** the message in the transcript (through the booking API).
 4. **Extraction.** The model fills a Pydantic `DriverMessage` (intent, load reference, arrival time or window, delay
-   minutes, repair-time flag, cause, latest finish, see vs book, chosen option). **Code** turns it into an ETA window
-   and confidence: stated time = HIGH; stated range = MEDIUM on its late edge; "late by an hour" or a repair time =
-   LOW, ask once. Facts said before the load is known carry forward. Extraction retries and falls back to a second
+   minutes, "on time" flag, repair-time flag, cause, latest finish, see vs book, chosen option). **Code** turns it
+   into an ETA window and confidence: stated time = HIGH; stated range = MEDIUM on its late edge; "on time" = MEDIUM
+   at the planned gate time (slot start minus 15 min); "late by an hour" or a repair time = LOW, ask once. Facts said
+   before the load is known carry forward. Extraction retries and falls back to a second
    model; if it is still unavailable, an ETA can only be recorded above LOW when the driver's own message states a
    clock time (a provider 429 must cost a question, never a wrong promise).
 5. **Agent loop** with the case state injected and these deterministic guards:
@@ -61,8 +62,15 @@ One driver message, end to end (`agent/intake.py`, `agent/graph.py`, `agent/midd
 
 **Prompt rules** (`agent/prompts.py`): never say booked unless CONFIRMED; never name a dock/time no tool returned;
 options are "not reserved"; one question per message; ask only for which load, arrival time/window, whether the cause
-is fixed, latest finish, see vs book; show options in the same turn once the ETA is usable; escalate on no slot,
-contradictions, safety, penalties, disputes.
+is fixed, latest finish, see vs book; show options in the same turn once the ETA is usable **and** the current slot no
+longer fits or the driver asks; if the driver is on time or the slot still fits, confirm the slot and offer nothing;
+with no slot booked, never say a slot "no longer fits"; after a rejection or lapse, give the reason and fresh options
+(no hand-off); escalate on no slot, contradictions, safety, penalties, disputes.
+
+**Fixed after live testing (28 Nov).** Two over-offering bugs, each now covered by a test and a scenario:
+(1) "I'm arriving on time" was resolved to the slot start, so the 15-minute gate-to-dock walk-up made every on-time
+truck "miss" its slot and get options (`test_on_time_driver_still_fits_current_slot`, scenario X2); (2) a load with no
+slot had options pushed on every ETA update (`test_no_appointment_does_not_push_options`, scenario X3).
 
 ## 3. The tools it calls (`agent/tools.py`)
 
@@ -73,7 +81,7 @@ write tools carry an idempotency key `thread:tool:tool_call_id`.
 | --- | --- | --- | --- | --- |
 | `get_driver_context()` | read | `GET /drivers/{id}/context` | Live loads, current appointments, ETA window, check-in, data flags | - |
 | `link_shipment(ref)` | write | `POST /threads/{id}/link` | Linked thread, or `NOT_YOURS` / `CANCELLED` | Ownership checked by the API |
-| `record_eta(lo?, hi?, confidence?, cause?, cause_fixed?)` | write | `POST /eta` | ETA id; whether the current slot still fits; new options if it doesn't | Confidence capped at the code-resolved value |
+| `record_eta(lo?, hi?, confidence?, cause?, cause_fixed?)` | write | `POST /eta` | ETA id; whether the current slot still fits; new options only if a slot exists and no longer fits; a `no_appointment` note if none is booked | Confidence capped at the code-resolved value |
 | `find_slot_options(latest_finish?, after?)` | read (+ quote row) | `POST /quotes` | Up to 3 ranked options (not reserved) + why other docks were excluded; raises the hand-off itself if none | Needs a linked load |
 | `hold_option(n)` | write | `POST /holds` | 5-min hold, or `SLOT_TAKEN` / `STALE` / `PRIORITY_RESERVED` / `NO_LONGER_FEASIBLE` with fresh options | Seen options only; not on a LOW ETA |
 | `request_booking()` | write | `POST /bookings` | Pending request (old slot kept), or `HOLD_EXPIRED` / `SLOT_TAKEN` / `NO_LONGER_FEASIBLE` | Needs a hold |
@@ -101,7 +109,8 @@ stateDiagram-v2
   Held --> Option: expired / released / STALE / SLOT_TAKEN / PRIORITY_RESERVED
   Held --> Requested: driver says yes (PENDING row; old slot kept)
   Requested --> Confirmed: coordinator confirms (one transaction: old CANCELLED, new CONFIRMED)
-  Requested --> Handoff: rejected or lapsed (15 min / 30 min before start, min 5 min)
+  Requested --> Option: rejected or lapsed, other slots fit (fresh options; rejected slot excluded)
+  Requested --> Handoff: rejected or lapsed and nothing else fits
   Option --> Handoff: no feasible slot (raised by code)
 ```
 
@@ -119,9 +128,10 @@ decides.
 * **Escalation** (`booking/handoffs.py`): a complete record (load, driver, ETA window, constraints, every dock checked
   with its reason, nearest out-of-policy option, current slot, data flags), routed to the facility shift manager in the
   console; email marked NOT_SENT and never treated as delivered.
-* **Sweeper**: every 30 s expires holds and stale requests (-> hand-off) and re-offers freed slots by priority.
+* **Sweeper**: every 30 s expires holds and stale requests, and re-offers freed slots by priority. A lapsed or
+  rejected request leaves the driver with fresh options; it becomes a hand-off only when nothing else fits.
 * **Scheduler** (`booking/scheduling/`): CP-SAT vs dispatch rule, same validator and objective; never worse than the
-  rule, better at 6 of 9 snapshot times; proposals only ([comparison](../evidence/phase5_comparison.md)).
+  rule, better at 6 of 9 snapshot times; proposals only ([optional scheduling tool](7_optional_scheduling_tool.md)).
 * **Console**: dock timeline, confirmation queue with lapse countdowns, hand-off records, live updates (SSE from
   Redis), planner clock/reset, facility re-plan panel.
 
@@ -139,6 +149,6 @@ decides.
 
 | Evidence | Result |
 | --- | --- |
-| Automated tests (`pytest`) | all pass: feasibility, lifecycle, auth roles, surge, agent guardrails with a scripted model, scheduler, 100-round races ([output](../evidence/phase6_test_output.txt)) |
-| Integrity proof (hand-in 5) | 100 rounds x 10 concurrent clients (threads and processes) through the HTTP API: exactly 1 winner every round; plus a race that bypasses app checks: the DB lets exactly 1 claim through ([phase 2 output](../evidence/phase2_test_output.txt)) |
-| Scenario run (hand-in 4) | brief steps 1-7 + duplicates against the deployed system ([report](../evidence/phase6_scenarios.md)) |
+| Automated tests (`pytest`) | all pass: feasibility, lifecycle, auth roles, surge, agent guardrails with a scripted model, scheduler, 100-round races ([output](../evidence/final_test_output.txt)) |
+| Integrity proof | [Hand-in 5](5_integrity_proof.md) |
+| Scenario run | [Hand-in 4](4_scenario_run.md): brief steps 1-7 plus duplicates, late-then-on-time and no-slot cases, against the deployed system |
