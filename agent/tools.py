@@ -173,7 +173,8 @@ def hold_option(option_no: int, runtime: ToolRuntime[AgentContext, CaseState]) -
 
 @tool
 def request_booking(runtime: ToolRuntime[AgentContext, CaseState]) -> Command:
-    """Turn the active hold into a booking request for the warehouse to confirm. Only after the driver says yes."""
+    """Turn the active hold into a booking request. Only after the driver says yes. Low-risk requests come back
+    CONFIRMED at once (auto_confirmed); others are PENDING_CONFIRMATION, waiting for a coordinator."""
     st, ctx = runtime.state, runtime.context
     if not st.get("hold_id"):
         return _out(runtime, {"ok": False, "code": "NO_HOLD", "message": "Hold an option first."})

@@ -15,6 +15,7 @@ from psycopg.conninfo import make_conninfo
 os.environ["SWEEPER_ENABLED"] = "0"  # tests drive the sweeper explicitly
 os.environ["LANGSMITH_TRACING"] = "false"   # keep test traffic out of the LangSmith project
 os.environ["REDIS_URL"] = ""        # never publish test traffic to the shared Upstash instance
+os.environ["AUTO_CONFIRM"] = "0"    # most tests exercise the coordinator path; tests/test_auto_confirm.py turns it on
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 

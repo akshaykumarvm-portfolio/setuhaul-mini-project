@@ -25,6 +25,7 @@ class Settings:
     pending_expiry_min: int = 15
     pending_cutoff_before_start_min: int = 30
     sweeper_interval_s: int = 30
+    auto_confirm: bool = True  # low-risk driver requests confirm in code (bookings.auto_confirm_blockers)
 
 
 def get_settings() -> Settings:
@@ -35,4 +36,5 @@ def get_settings() -> Settings:
         sim_start=os.getenv("SIM_START") or "2026-08-04T10:00:00+05:30",
         sim_rate=float(os.getenv("SIM_RATE") or 1.0),
         aws_region=os.getenv("AWS_REGION") or "us-east-1",
+        auto_confirm=(os.getenv("AUTO_CONFIRM") or "1") != "0",
     )

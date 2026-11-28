@@ -4,7 +4,8 @@ request_booking: hold -> new appointment PENDING_CONFIRMATION, is_current = 0,
     replaced_appointment_id = the current one. Its claim rows now block the slots.
 confirm: one transaction swaps old -> CANCELLED (is_current 0) and new -> CONFIRMED
     (is_current 1). The old slot stays the driver's until this moment.
-reject: PENDING -> REJECTED, slots freed, hand-off to a coordinator.
+reject: PENDING -> REJECTED, slots freed; fresh options, or a hand-off if nothing else fits.
+auto-confirm: a low-risk driver request confirms in the same transaction (auto_confirm_blockers).
 Feasibility is re-checked under row locks inside every one of these writes.
 """
 from __future__ import annotations
@@ -18,9 +19,41 @@ from booking.clock import fmt_ts, parse_ts
 from booking.common import audit, bump_versions, err, idem_begin, idem_save, lock_slots, new_id, ok, publish
 from booking.config import get_settings
 from booking.eta import effective_eta
-from booking.feasibility import ACTIVE_APPT, check_feasibility, find_options, load_state, rejected_slots
+from booking.feasibility import (ACTIVE_APPT, check_feasibility, find_options, load_state, rejected_slots,
+                                 shipment_flags)
 
 ACTIVE = list(ACTIVE_APPT)
+
+
+AUTO_ACTOR = "auto-rule"
+
+
+def auto_confirm_blockers(conn, shipment_id: str, start: str, verdict, now: datetime, actor: str) -> list[str]:
+    """Why this request may NOT confirm itself (empty list = confirm in code, no coordinator click).
+
+    Low-risk only: a driver-side request, feasible now, no approval flag, no contradictory data, no open hand-off,
+    no surge at the facility (ranking scarce capacity stays with a person), same service day.
+    """
+    from booking.surge import surge_state   # avoid import cycle
+
+    why = []
+    if not get_settings().auto_confirm:
+        why.append("auto-confirm switched off")
+    # driver side = the chat agent, a driver's own token, or (AUTH_MODE=off) a dev call made as a driver id
+    if not (actor.startswith(("agent", "driver")) or actor.upper().startswith("DEV:DRV")):
+        why.append("requested by staff")
+    if verdict.needs_approval:
+        why.append("needs approval: " + ", ".join(r.code for r in verdict.needs_approval))
+    sh = conn.execute("SELECT * FROM shipments WHERE shipment_id = %s", (shipment_id,)).fetchone()
+    if shipment_flags(conn, sh):
+        why.append("contradictory data")
+    if conn.execute("SELECT 1 FROM handoffs WHERE shipment_id = %s AND state = 'OPEN'", (shipment_id,)).fetchone():
+        why.append("open hand-off")
+    if surge_state(conn, sh["destination_facility_id"], now)["active"]:
+        why.append("surge at the facility")
+    if parse_ts(start).date() != now.date():
+        why.append("not the same service day")
+    return why
 
 
 def current_appointment(conn, shipment_id: str) -> dict | None:
@@ -126,6 +159,18 @@ def request_booking(conn, hold_id: str, *, idem_key: str | None = None, actor: s
                         note="Requested, waiting for the warehouse. Keep your current slot until confirmed.")
             conn.execute("INSERT INTO audit_log (ts, actor, action, entity_id, before_json, after_json)"
                          " VALUES (%s,%s,'REQUEST',%s,%s,NULL)", (fmt_ts(now), actor, appt_id, f'"{hold_id}"'))
+            blockers = auto_confirm_blockers(conn, shipment_id, start, verdict, now, actor)
+            if not blockers:
+                # Same transaction (savepoint): confirm() re-checks feasibility under the locks and swaps old -> new.
+                c = confirm(conn, appt_id, actor=AUTO_ACTOR, confirmation_ref=f"{AUTO_ACTOR}@{fmt_ts(now)}")
+                if c["ok"]:
+                    result = c | {"auto_confirmed": True, "replaces": result["replaces"],
+                                  "note": "Confirmed automatically by the low-risk rule; no coordinator step needed."}
+                else:
+                    blockers = [f"confirm check failed: {c.get('code')}"]
+            if blockers:
+                result["auto_confirmed"] = False
+                result["waiting_for_coordinator_because"] = blockers
             idem_save(conn, idem_key, result, now)
     except psycopg.errors.UniqueViolation:
         return err("SLOT_TAKEN", "Another truck's booking already holds this slot.")

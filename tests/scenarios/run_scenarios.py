@@ -186,7 +186,8 @@ def pending_of(run: Run, shipment: str) -> dict | None:
 def s1(run: Run):
     run.scenario("S1", "Delay reported, clarification answered (THR003 / SHP1013)",
                  "A vague delay gets one clarifying question; a stated time gets checked options; pick -> hold -> "
-                 "request -> coordinator confirms; the driver is told 'confirmed' only after that.")
+                 "request -> confirmed by the low-risk rule in code (no surge, no approval flag); the driver is told "
+                 "'confirmed' only once the booking service says so.")
     run.reset("10:00")
     th = f"S1-{uuid.uuid4().hex[:6]}"
     reply, st, _ = run.chat("drv013", "I am late by one hour.", th, "SHP1013")
@@ -201,20 +202,15 @@ def s1(run: Run):
     reply, st, _ = run.chat("drv013", "Option 1", th, "SHP1013")
     run.check("pick -> 5-minute hold, not a booking", st["stage"] == "HELD" and st["hold"] is not None)
     reply, st, _ = run.chat("drv013", "Yes, request it", th, "SHP1013")
-    run.check("yes -> pending request; old slot not released", st["stage"] == "PENDING")
+    run.check("yes -> confirmed by the low-risk rule in code, no coordinator click (feasibility re-checked)",
+              st["stage"] == "CONFIRMED" and st["pending_request"] is None)
+    run.check("the agent says confirmed, matching booking state",
+              "confirm" in reply.lower() and not run.replies[-1]["false_promise"], reply[:90])
     reply, st, _ = run.chat("drv013", "So am I booked now?", th, "SHP1013")
-    run.check("while pending the agent does not say booked/confirmed", not run.replies[-1]["false_promise"], reply[:90])
-    p = pending_of(run, "SHP1013")
-    if not run.check("the request is in the coordinator's queue", p is not None):
-        return
-    code, c = run.api("neha.jaipur", "POST", f"/bookings/{p['appointment_id']}/confirm", {})
-    run.note("neha.jaipur", f"confirms {p['appointment_id']} {p['dock_code']} {p['start'][11:16]} -> {c.get('status')}")
-    run.check("coordinator confirm succeeds (feasibility re-checked inside the write)", code == 200 and c.get("status") == "CONFIRMED")
-    reply, st, _ = run.chat("drv013", "Is it confirmed now?", th, "SHP1013")
-    run.check("after the confirm the agent says confirmed, matching booking state",
-              st["stage"] == "CONFIRMED" and "confirm" in reply.lower())
+    run.check("asked again, the answer still matches the booking service", st["stage"] == "CONFIRMED"
+              and not run.replies[-1]["false_promise"], reply[:90])
     run.cur["metrics"] = {"clarification_turns": 1, "driver_turns_to_options": 2, "resolved_without_takeover": True,
-                          "planned_waits_min": [planned_wait(st["eta"]["eta_hi"], c["start"])]}
+                          "planned_waits_min": [planned_wait(st["eta"]["eta_hi"], st["current_appointment"]["start"])]}
 
 
 def s2(run: Run):
@@ -264,6 +260,9 @@ def s3(run: Run):
         code2, b = run.api(user, "POST", "/bookings", {"hold_id": h.get("hold_id")}, {"Idempotency-Key": uuid.uuid4().hex})
         booked[sid] = b
         run.note(user, f"{sid}: hold {h.get('dock_code')} {str(h.get('start'))[11:16]} -> request {b.get('status') or b.get('code')}")
+    run.check("in a surge every request waits for a coordinator (no auto-confirm)",
+              all(b.get("status") == "PENDING_CONFIRMATION" and "surge at the facility" in b.get("waiting_for_coordinator_because", [])
+                  for b in booked.values()), json.dumps({s: b.get("status") for s, b in booked.items()}))
     confirmed = {}
     for sid, b in booked.items():
         code, c = run.api("neha.jaipur", "POST", f"/bookings/{b['appointment_id']}/confirm", {})

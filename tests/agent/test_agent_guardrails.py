@@ -351,3 +351,23 @@ def test_post_check_allows_the_current_appointment_from_case_state(make_intake, 
     intake, _ = make_intake([ai("", ("link_shipment", {"shipment_ref": "SHP1006"})), ai(reply)])
     r = turn(intake, "DRV006", "SHP1006, I'm on time", "T40")
     assert r["reply"] == reply
+
+
+def test_auto_confirmed_request_may_be_called_confirmed(make_intake, booking_api, monkeypatch):
+    """Low-risk request: the booking service confirms it in code, so 'confirmed' is true and passes the post-check."""
+    monkeypatch.setenv("AUTO_CONFIRM", "1")
+    intake, _ = make_intake([
+        ai("", ("link_shipment", {"shipment_ref": "SHP1006"})),
+        ai("", ("find_slot_options", {})),
+        ai("Options, not reserved yet. Which one?"),
+        ai("", ("hold_option", {"option_no": 1})),
+        ai("Held for 5 minutes. Shall I request it?"),
+        ai("", ("request_booking", {})),
+        ai("Your slot is confirmed."),
+    ])
+    turn(intake, "DRV006", "Running late, show me slots", "T50")
+    turn(intake, "DRV006", "Option 1", "T50")
+    r = turn(intake, "DRV006", "yes", "T50")
+    st = booking_api.get("/shipments/SHP1006/status").json()
+    assert st["stage"] == "CONFIRMED" and st["current_appointment"]["appointment_id"] != "APT1006"
+    assert r["reply"] == "Your slot is confirmed."
