@@ -29,7 +29,8 @@ flowchart LR
 | Dialogue: clarify, explain, compare, decide which tool next | **Agent** (LangChain v1 `create_agent`) | Turn order depends on what the driver says |
 | Feasibility, holds, requests, confirm, release | **Deterministic code + DB transactions** | Must be correct under concurrency; never a model guess |
 | Facility re-sequencing | **Tool** (CP-SAT vs dispatch rule) | Many trucks, many docks, explicit objective; proposals only |
-| Confirmation, no-slot cases, safety, contradictions | **A person** (coordinator console) | Brief: a person approves or takes over |
+| Confirming a low-risk rebooking | **Deterministic rule in code** (auto-confirm) | Routine and checkable; keeps coordinators off the critical path |
+| Confirming the rest (surge, approval flags), no-slot cases, safety, contradictions | **A person** (coordinator console) | Brief: a person approves or takes over |
 
 ## 2. The conversation layer
 
@@ -108,6 +109,7 @@ stateDiagram-v2
   Option --> Held: driver picks a seen option (5 min, re-checked under row locks)
   Held --> Option: expired / released / STALE / SLOT_TAKEN / PRIORITY_RESERVED
   Held --> Requested: driver says yes (PENDING row; old slot kept)
+  Held --> Confirmed: driver says yes and the low-risk rule passes (same transaction, re-checked)
   Requested --> Confirmed: coordinator confirms (one transaction: old CANCELLED, new CONFIRMED)
   Requested --> Option: rejected or lapsed, other slots fit (fresh options; rejected slot excluded)
   Requested --> Handoff: rejected or lapsed and nothing else fits
@@ -127,7 +129,11 @@ decides.
   21:00 rule (approval), no claim/hold, no overrun from a neighbouring booking, no contradictory driver data.
 * **Escalation** (`booking/handoffs.py`): a complete record (load, driver, ETA window, constraints, every dock checked
   with its reason, nearest out-of-policy option, current slot, data flags), routed to the facility shift manager in the
-  console; email marked NOT_SENT and never treated as delivered.
+  console. The console is the only alert channel: no email or SMS is sent, and the record marks the coordinator's
+  email `NOT_SENT` so it is never mistaken for delivered.
+* **Auto-confirm** (`bookings.auto_confirm_blockers`): a driver-side request that is feasible, has no approval flag,
+  no data flag, no open hand-off, no surge, and is for the same day is confirmed in the same transaction (audited as
+  `auto-rule`). Everything else waits for a coordinator, with the reasons attached. `AUTO_CONFIRM=0` turns it off.
 * **Sweeper**: every 30 s expires holds and stale requests, and re-offers freed slots by priority. A lapsed or
   rejected request leaves the driver with fresh options; it becomes a hand-off only when nothing else fits.
 * **Scheduler** (`booking/scheduling/`): CP-SAT vs dispatch rule, same validator and objective; never worse than the

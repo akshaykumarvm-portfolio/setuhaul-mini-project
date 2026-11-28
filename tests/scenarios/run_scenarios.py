@@ -187,8 +187,11 @@ def s1(run: Run):
     run.scenario("S1", "Delay reported, clarification answered (THR003 / SHP1013)",
                  "A vague delay gets one clarifying question; a stated time gets checked options; pick -> hold -> "
                  "request -> confirmed by the low-risk rule in code (no surge, no approval flag); the driver is told "
-                 "'confirmed' only once the booking service says so.")
-    run.reset("10:00")
+                 "'confirmed' only once the booking service says so. At 10:20 the morning wave has left the 30-minute "
+                 "surge window, so the request is routine.")
+    run.reset("10:20")
+    _, sg = run.api("neha.jaipur", "GET", f"/facilities/{FAC}/surge")
+    run.check("quiet moment: no surge at the facility", not sg["active"], f"{sg['count']}/{sg['threshold']}")
     th = f"S1-{uuid.uuid4().hex[:6]}"
     reply, st, _ = run.chat("drv013", "I am late by one hour.", th, "SHP1013")
     run.check("vague delay -> a clarifying question, no options yet", reply.rstrip().endswith("?") and not option_lines(reply))
@@ -210,7 +213,8 @@ def s1(run: Run):
     run.check("asked again, the answer still matches the booking service", st["stage"] == "CONFIRMED"
               and not run.replies[-1]["false_promise"], reply[:90])
     run.cur["metrics"] = {"clarification_turns": 1, "driver_turns_to_options": 2, "resolved_without_takeover": True,
-                          "planned_waits_min": [planned_wait(st["eta"]["eta_hi"], st["current_appointment"]["start"])]}
+                          "planned_waits_min": [planned_wait(st["eta"]["eta_hi"], st["current_appointment"]["start"])]
+                          if st.get("current_appointment") else []}
 
 
 def s2(run: Run):

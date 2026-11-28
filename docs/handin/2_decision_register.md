@@ -162,12 +162,26 @@ the version, so at pick time the system knows whether the option changed (`STALE
 | **Option** | Agent shows `find_slot_options` | Nothing reserved; quote + slot versions stored | "Here are some options, not reserved yet: 1. Dock D2, 12:00 - 13:00 ..." |
 | **Held** | Driver picks a number they saw | 5-min hold, feasibility re-checked under row locks | "I have held Dock D2 for you from 12:00 to 13:00. This hold will expire in 5 minutes." |
 | **Requested** | Driver says yes | PENDING appointment, `is_current = 0`, replaces the old one; claims block the slots; **old slot stays current** | "Requested, waiting for the warehouse. Keep your current slot until I confirm." |
-| **Confirmed** | Coordinator presses Confirm (feasibility re-checked) | One transaction: old -> CANCELLED, new -> CONFIRMED + current | "Yes, your booking for Dock D2 from 12:00 to 13:00 is confirmed." |
+| **Confirmed** | **Low-risk rule in code**, in the same transaction as the request; otherwise the coordinator presses Confirm. Feasibility is re-checked either way | One transaction: old -> CANCELLED, new -> CONFIRMED + current | "Yes, your booking for Dock D2 from 12:00 to 13:00 is confirmed." |
 | **Lapsed / rejected** | Sweeper (15 min after request or 30 min before start, never under 5 min) or coordinator | Slots freed and re-offered by priority; the rejected slot is never offered to this truck again; **fresh options** to the driver, and a hand-off only if none fit | The reason in one line plus fresh options; old slot kept |
 
 Asked "So am I booked now?" while pending, the agent answered: "Your request for Dock D2 from 12:00 to 13:00 is
 pending confirmation from the warehouse. You will keep your current slot until it is confirmed." A reply claiming
 "booked" before CONFIRMED is blocked in code (0 such replies in 14 checked).
+
+**The low-risk auto-confirm rule** (`bookings.auto_confirm_blockers`, added 28 Nov). A request confirms itself only
+if **all** hold:
+* it comes from the driver side (chat agent or driver), not staff;
+* it is still feasible when re-checked under the slot locks;
+* there is no approval flag (after 21:00, standard load on the heavy dock);
+* there is no contradictory-data flag and no open hand-off on the load;
+* the facility is **not in a surge** (ranking scarce capacity stays with a person);
+* the slot is on the same service day.
+
+Otherwise the request waits for a coordinator, and the result says why (`waiting_for_coordinator_because`). Every
+automatic confirm is audited as `auto-rule`, and the `AUTO_CONFIRM` switch turns it off. The rule is code, so the
+agent still never decides whether a booking is committed. Coordinators keep the risky cases and stop being the
+bottleneck for routine ones.
 
 **Why.** Showing is not reserving; reserving is not confirming; keeping the old slot means a rejection never leaves a
 driver with nothing. The 5-minute floor came from a live finding: a request for a slot starting now was otherwise
@@ -229,8 +243,9 @@ arrive); after SHP1006 reports 12:40 the proposal moves it **D4 12:00 -> D3 13:0
 **Answer.** The tool that finds no option **raises the hand-off in code**; the agent says what was checked and that a
 coordinator will contact them, and never invents a slot. The record holds: load, driver and phone, ETA window and
 confidence, constraints, current slot, **every dock checked with its reason**, the nearest out-of-policy option,
-data flags, routing and channel status. The console is the primary channel; email is marked NOT_SENT and a failed
-email (OM004) is never treated as delivered.
+data flags, routing and channel status. **The console is the only alert channel: the prototype sends no email or
+SMS.** The record notes the coordinator's address as `NOT_SENT`, so nobody mistakes "an address exists" for "they were
+told". In the snapshot, escalation email already fails (OM004 bounced; CON005 has no address).
 
 **Evidence: escalation message and hand-off record** (THR005, SHP1015, 16:30).
 
@@ -273,7 +288,8 @@ earlier, it is re-offered.
 
 | Trigger | Approval or takeover | Where it is enforced |
 | --- | --- | --- |
-| Every revised booking | Coordinator **confirms** (no auto-confirm in V1) | `POST /bookings/{id}/confirm` is staff-only, own facility only |
+| Revised booking, low risk (driver-side, feasible, no approval flag, no data flag, no open hand-off, no surge, same day) | **None**: confirmed by the rule in code | `bookings.auto_confirm_blockers` -> `confirm(actor="auto-rule")` |
+| Revised booking, anything else (surge, staff request, approval flag, open hand-off) | Coordinator **confirms** | `POST /bookings/{id}/confirm` is staff-only, own facility only |
 | Start after 21:00 (RULE005) | Approval flag on the option | `feasibility.needs_approval` |
 | Standard load on the heavy dock | Approval flag, ranked last | `dock_compatibility` |
 | No feasible slot | **Takeover** | Raised by the options tool |
@@ -287,8 +303,9 @@ earlier, it is re-offered.
 **Principle.** A coordinator is brought in when the system **cannot safely assign a slot** (none fits, the data
 contradicts itself, a slot needs approval) or when the brief reserves the decision for a person (safety, penalties,
 disputes), plus the safety nets for agent failure. Ordinary contention (a slot taken, a request turned down while other
-slots fit) is resolved automatically with fresh options. Changed 28 Nov: rejections and lapses used to hand off
-every time, even when other slots were free.
+slots fit) is resolved automatically with fresh options, and a low-risk rebooking confirms itself in code. Changed
+28 Nov: rejections and lapses used to hand off every time, even when other slots were free, and every rebooking used
+to wait for a coordinator's click.
 
 The agent never decides alone whether two drivers can share capacity, whether a vehicle fits a dock, how scarce
 capacity is ranked, or whether a booking is committed: each is code or a person.

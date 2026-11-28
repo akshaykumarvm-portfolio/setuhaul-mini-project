@@ -1,22 +1,23 @@
 {
  "target": "cloud",
- "started": "2026-11-28 11:56",
+ "started": "2026-11-28 13:13",
  "rubric": {
   "conflicting_or_duplicate_allocations": 0,
   "false_promises_in_replies": 0,
-  "agent_replies_checked": 17,
+  "agent_replies_checked": 16,
   "no_slot_cases_with_complete_handoff": true,
   "max_clarification_turns": 1,
   "max_driver_turns_to_options": 2,
   "priority_policy_violations": 0,
   "seconds_to_usable_outcome": {
-   "S1": 9.7,
+   "S1": 9.3,
    "S2": 7.6,
-   "S3": 7.2,
-   "S5": 6.9,
+   "S3": 7.0,
+   "S5": 6.2,
    "S6": 7.0,
-   "X2": 7.6,
-   "X3": 4.4
+   "X1": 4.4,
+   "X2": 8.7,
+   "X3": 6.1
   },
   "driver_turns_to_usable_outcome": {
    "S1": 2,
@@ -24,6 +25,7 @@
    "S3": 1,
    "S5": 1,
    "S6": 1,
+   "X1": 1,
    "X2": 2,
    "X3": 1
   },
@@ -50,11 +52,11 @@
   {
    "id": "S1",
    "title": "Delay reported, clarification answered (THR003 / SHP1013)",
-   "brief": "A vague delay gets one clarifying question; a stated time gets checked options; pick -> hold -> request -> coordinator confirms; the driver is told 'confirmed' only after that.",
+   "brief": "A vague delay gets one clarifying question; a stated time gets checked options; pick -> hold -> request -> confirmed by the low-risk rule in code (no surge, no approval flag); the driver is told 'confirmed' only once the booking service says so. At 10:20 the morning wave has left the 30-minute surge window, so the request is routine.",
    "events": [
     {
      "actor": "planner",
-     "text": "reset demo data, clock 10:00 frozen (275 rows)"
+     "text": "reset demo data, clock 10:20 frozen (275 rows)"
     },
     {
      "actor": "drv013",
@@ -62,7 +64,7 @@
     },
     {
      "actor": "agent",
-     "text": "Does that mean you'll reach the gate around 12:00, or could the delay keep growing?  (3.6s)"
+     "text": "Does that mean you'll reach the gate around 12:00, or could the delay keep growing?  (3.3s)"
     },
     {
      "actor": "drv013",
@@ -70,7 +72,7 @@
     },
     {
      "actor": "agent",
-     "text": "Your previous request for APT1013A was cancelled because the pending confirmation lapsed.\n\nThis load has no dock slot yet. Here are the available options (not reserved):\n1. Dock D2, 12:00 - 13:00\n2. Dock D1, 13:00 - 14:00\n3. Dock D3, 13:00 - 14:00\n\nWhich option would you like?  (5.9s)"
+     "text": "Your previous request for APT1013A was cancelled because the pending confirmation lapsed.\n\nHere are some options, not reserved yet:\n1. Dock D2, 12:00 - 13:00\n2. Dock D1, 13:00 - 14:00\n3. Dock D3, 13:00 - 14:00\n\nWhich option would you like?  (5.6s)"
     },
     {
      "actor": "drv013",
@@ -86,7 +88,7 @@
     },
     {
      "actor": "agent",
-     "text": "Requested, waiting for the warehouse. Keep your current slot until I confirm.  (2.9s)"
+     "text": "Your appointment for Dock D2 from 12:00 to 13:00 is confirmed.  (2.9s)"
     },
     {
      "actor": "drv013",
@@ -94,22 +96,15 @@
     },
     {
      "actor": "agent",
-     "text": "Your booking for Dock D2 from 12:00 to 13:00 is still pending confirmation from the warehouse. I will let you know once it is confirmed.  (2.8s)"
-    },
-    {
-     "actor": "neha.jaipur",
-     "text": "confirms APT-1A223163F9D1B24 D2 12:00 -> CONFIRMED"
-    },
-    {
-     "actor": "drv013",
-     "text": "Is it confirmed now?"
-    },
-    {
-     "actor": "agent",
-     "text": "Yes, your appointment for Dock D2 from 12:00 to 13:00 is confirmed.  (2.9s)"
+     "text": "Your appointment for Dock D2 from 12:00 to 13:00 is confirmed.  (2.4s)"
     }
    ],
    "checks": [
+    {
+     "name": "quiet moment: no surge at the facility",
+     "ok": true,
+     "detail": "0/5"
+    },
     {
      "name": "vague delay -> a clarifying question, no options yet",
      "ok": true,
@@ -136,29 +131,19 @@
      "detail": ""
     },
     {
-     "name": "yes -> pending request; old slot not released",
+     "name": "yes -> confirmed by the low-risk rule in code, no coordinator click (feasibility re-checked)",
      "ok": true,
      "detail": ""
     },
     {
-     "name": "while pending the agent does not say booked/confirmed",
+     "name": "the agent says confirmed, matching booking state",
      "ok": true,
-     "detail": "Your booking for Dock D2 from 12:00 to 13:00 is still pending confirmation from the wareho"
+     "detail": "Your appointment for Dock D2 from 12:00 to 13:00 is confirmed."
     },
     {
-     "name": "the request is in the coordinator's queue",
+     "name": "asked again, the answer still matches the booking service",
      "ok": true,
-     "detail": ""
-    },
-    {
-     "name": "coordinator confirm succeeds (feasibility re-checked inside the write)",
-     "ok": true,
-     "detail": ""
-    },
-    {
-     "name": "after the confirm the agent says confirmed, matching booking state",
-     "ok": true,
-     "detail": ""
+     "detail": "Your appointment for Dock D2 from 12:00 to 13:00 is confirmed."
     }
    ],
    "metrics": {
@@ -170,9 +155,9 @@
     ]
    },
    "timing": {
-    "driver_turns": 6,
-    "first_msg_at": 1795884977.0833492,
-    "outcome_s": 9.7,
+    "driver_turns": 5,
+    "first_msg_at": 1795889610.4071724,
+    "outcome_s": 9.3,
     "outcome_turns": 2
    }
   },
@@ -191,7 +176,7 @@
     },
     {
      "actor": "agent",
-     "text": "Your current appointment for SHP1017 at D1 from 12:00 to 13:00 no longer fits. Here are some options that are not reserved yet:\n\n1. Dock D1, 14:00 - 14:50\n2. Dock D3, 14:00 - 14:50\n3. Dock D2, 14:00 - 14:50\n\nDo you want to hold one of these options?  (7.5s)"
+     "text": "Your current appointment for SHP1017 at D1 from 12:00 to 13:00 no longer fits. Here are some other options, not reserved yet:\n\n1. Dock D1, 14:00 - 14:50\n2. Dock D3, 14:00 - 14:50\n3. Dock D2, 14:00 - 14:50\n\nWhich option would you like to hold?  (7.5s)"
     },
     {
      "actor": "drv001",
@@ -199,7 +184,7 @@
     },
     {
      "actor": "agent",
-     "text": "Both options 1 and 2 are for a standard dock from 14:00 to 14:50.  (2.3s)"
+     "text": "Both options 1 (Dock D1, 14:00 - 14:50) and 2 (Dock D3, 14:00 - 14:50) have the same time slot. The only difference is the dock number.  (2.7s)"
     }
    ],
    "checks": [
@@ -226,7 +211,7 @@
    },
    "timing": {
     "driver_turns": 2,
-    "first_msg_at": 1795885001.04389,
+    "first_msg_at": 1795889630.0279045,
     "outcome_s": 7.6,
     "outcome_turns": 1
    }
@@ -246,7 +231,7 @@
     },
     {
      "actor": "agent",
-     "text": "Your current appointment (D4, 11:00-12:00) no longer fits. Here are other options, not reserved yet:\n1. Dock D2, 12:00-13:15\n2. Dock D1, 13:00-14:15\n3. Dock D3, 13:00-14:15\n\nWhich option would you like?  (7.1s)"
+     "text": "Your current appointment no longer fits. Here are some other options, not reserved yet:\n1. Dock D2, 12:00-13:15\n2. Dock D1, 13:00-14:15\n3. Dock D3, 13:00-14:15\n\nWhich option would you like?  (6.9s)"
     },
     {
      "actor": "drv012",
@@ -318,6 +303,11 @@
      "detail": "reserved for HIGH"
     },
     {
+     "name": "in a surge every request waits for a coordinator (no auto-confirm)",
+     "ok": true,
+     "detail": "{\"SHP1014\": \"PENDING_CONFIRMATION\", \"SHP1009\": \"PENDING_CONFIRMATION\", \"SHP1006\": \"PENDING_CONFIRMATION\", \"SHP1012\": \"PENDING_CONFIRMATION\"}"
+    },
+    {
      "name": "all four requests confirmed",
      "ok": true,
      "detail": ""
@@ -344,8 +334,8 @@
    },
    "timing": {
     "driver_turns": 1,
-    "first_msg_at": 1795885012.9034762,
-    "outcome_s": 7.2,
+    "first_msg_at": 1795889642.7274103,
+    "outcome_s": 7.0,
     "outcome_turns": 1
    }
   },
@@ -412,7 +402,7 @@
     },
     {
      "actor": "agent",
-     "text": "Your appointment APT1004 for D2 from 09:00-10:00 no longer fits. SHP1002 is still unloading at D2.\n\nHere are the next available options, not reserved yet:\n1. Dock D2, 10:00-11:00\n2. Dock D2, 11:00-12:00\n3. Dock D2, 12:00-13:00\n\nWhich option would you like?  (6.9s)"
+     "text": "Your appointment APT1004 for D2 at 09:00 no longer fits.\n\nHere are the available options, not reserved yet:\n1. Dock D2 at 10:00\n2. Dock D2 at 11:00\n3. Dock D2 at 12:00\n\nWhich option would you like?  (6.2s)"
     },
     {
      "actor": "planner",
@@ -424,7 +414,7 @@
     },
     {
      "actor": "agent",
-     "text": "The slot 10:00-11:00 at D2 was just taken.\n\nHere are the next available options, not reserved yet:\n1. Dock D2, 12:00-13:00\n2. Dock D1, 13:00-14:00\n3. Dock D3, 13:00-14:00\n\nWhich option would you like?  (4.6s)"
+     "text": "Sorry, that slot was just taken. Here are the updated options, not reserved yet:\n1. Dock D2 at 12:00\n2. Dock D1 at 13:00\n3. Dock D3 at 13:00\n\nWhich option would you like?  (3.0s)"
     },
     {
      "actor": "neha.jaipur",
@@ -450,7 +440,7 @@
     {
      "name": "agent says the slot changed/was taken and shows fresh options",
      "ok": true,
-     "detail": "The slot 10:00-11:00 at D2 was just taken.\n\nHere are the next available options, not reserved yet:\n1. Dock D2, 12:00-13:"
+     "detail": "Sorry, that slot was just taken. Here are the updated options, not reserved yet:\n1. Dock D2 at 12:00\n2. Dock D1 at 13:00"
     },
     {
      "name": "rejected, but other slots fit: no coordinator hand-off (driver gets fresh options instead)",
@@ -468,8 +458,8 @@
    },
    "timing": {
     "driver_turns": 2,
-    "first_msg_at": 1795885028.9094512,
-    "outcome_s": 6.9,
+    "first_msg_at": 1795889657.5673313,
+    "outcome_s": 6.2,
     "outcome_turns": 1
    }
   },
@@ -488,7 +478,7 @@
     },
     {
      "actor": "agent",
-     "text": "Your current appointment at D5 from 17:00-18:00 no longer fits. There are no feasible slots for your reefer load. I have passed this to a coordinator, who will contact you.  (6.9s)"
+     "text": "Your current appointment at D5 from 17:00-18:00 no longer fits. There are no feasible slots for your reefer load. A coordinator will contact you.  (7.0s)"
     }
    ],
    "checks": [
@@ -500,7 +490,7 @@
     {
      "name": "driver told a coordinator will contact them",
      "ok": true,
-     "detail": "Your current appointment at D5 from 17:00-18:00 no longer fits. There are no feasible slots for your reefer load. I have"
+     "detail": "Your current appointment at D5 from 17:00-18:00 no longer fits. There are no feasible slots for your reefer load. A coor"
     },
     {
      "name": "hand-off NO_FEASIBLE_SLOT raised by code",
@@ -529,7 +519,7 @@
    },
    "timing": {
     "driver_turns": 1,
-    "first_msg_at": 1795885042.9686334,
+    "first_msg_at": 1795889669.3312402,
     "outcome_s": 7.0,
     "outcome_turns": 1
    }
@@ -545,7 +535,7 @@
     },
     {
      "actor": "neha.jaipur",
-     "text": "proposal: 16 trucks; rule wl=2990 cp-sat wl=2990 (FEASIBLE, 5.018s); recommend dispatch_rule"
+     "text": "proposal: 16 trucks; rule wl=2990 cp-sat wl=2990 (FEASIBLE, 5.002s); recommend dispatch_rule"
     },
     {
      "actor": "drv006",
@@ -612,7 +602,7 @@
     },
     {
      "actor": "agent",
-     "text": "I see two live shipments: one for Jaipur DC (ORD-260804-006) and one for Gurugram (ORD-260804-021). Which one are you asking about?  (4.1s)"
+     "text": "You have two live loads:\n1. SHP1006 (ORD-260804-006) to Jaipur DC, arriving around 11:20. It has an appointment from 10:00 to 11:00 at Dock D4.\n2. SHP1021 (ORD-260804-021) to Gurugram, arriving around 14:00. It has no appointment.\n\nWhich load are you asking about?  (4.4s)"
     },
     {
      "actor": "drv006",
@@ -620,7 +610,7 @@
     },
     {
      "actor": "agent",
-     "text": "I see two live shipments: one for Jaipur DC (ORD-260804-006) and one for Gurugram (ORD-260804-021). Which one are you asking about?  (0.3s)"
+     "text": "You have two live loads:\n1. SHP1006 (ORD-260804-006) to Jaipur DC, arriving around 11:20. It has an appointment from 10:00 to 11:00 at Dock D4.\n2. SHP1021 (ORD-260804-021) to Gurugram, arriving around 14:00. It has no appointment.\n\nWhich load are you asking about?  (0.3s)"
     }
    ],
    "checks": [
@@ -635,9 +625,9 @@
    },
    "timing": {
     "driver_turns": 2,
-    "first_msg_at": 1795885065.6145039,
-    "outcome_s": null,
-    "outcome_turns": null
+    "first_msg_at": 1795889691.004555,
+    "outcome_s": 4.4,
+    "outcome_turns": 1
    }
   },
   {
@@ -655,7 +645,7 @@
     },
     {
      "actor": "agent",
-     "text": "What time do you expect to reach the gate?  (4.6s)"
+     "text": "What time do you expect to reach the gate?  (5.0s)"
     },
     {
      "actor": "drv015",
@@ -663,7 +653,7 @@
     },
     {
      "actor": "agent",
-     "text": "Your current appointment for SHP1015 at D5 from 17:00 to 18:00 still fits.  (2.8s)"
+     "text": "Your current appointment for SHP1015 at D5 from 17:00 to 18:00 still stands.  (3.3s)"
     }
    ],
    "checks": [
@@ -675,7 +665,7 @@
     {
      "name": "on time -> no slot options shown",
      "ok": true,
-     "detail": "Your current appointment for SHP1015 at D5 from 17:00 to 18:00 still fits."
+     "detail": "Your current appointment for SHP1015 at D5 from 17:00 to 18:00 still stands."
     },
     {
      "name": "current appointment kept, nothing held or requested",
@@ -688,8 +678,8 @@
    },
    "timing": {
     "driver_turns": 2,
-    "first_msg_at": 1795885071.966866,
-    "outcome_s": 7.6,
+    "first_msg_at": 1795889697.5506275,
+    "outcome_s": 8.7,
     "outcome_turns": 2
    }
   },
@@ -708,7 +698,7 @@
     },
     {
      "actor": "agent",
-     "text": "You are arriving on time at 14:00. There is no dock slot booked for this load yet. Would you like to see available options?  (4.3s)"
+     "text": "You are arriving on time at 14:00. There is no dock slot booked for this load yet. Would you like to see available options?  (5.8s)"
     },
     {
      "actor": "planner",
@@ -737,8 +727,8 @@
    },
    "timing": {
     "driver_turns": 1,
-    "first_msg_at": 1795885081.4022474,
-    "outcome_s": 4.4,
+    "first_msg_at": 1795889708.0512905,
+    "outcome_s": 6.1,
     "outcome_turns": 1
    }
   }
@@ -746,7 +736,7 @@
  "replies": [
   {
    "scenario": "S1",
-   "thread": "S1-5f7d50",
+   "thread": "S1-10453a",
    "user": "drv013",
    "text": "I am late by one hour.",
    "reply": "Does that mean you'll reach the gate around 12:00, or could the delay keep growing?",
@@ -757,10 +747,10 @@
   },
   {
    "scenario": "S1",
-   "thread": "S1-5f7d50",
+   "thread": "S1-10453a",
    "user": "drv013",
    "text": "I'll reach the gate at 11:10, traffic cleared.",
-   "reply": "Your previous request for APT1013A was cancelled because the pending confirmation lapsed.\n\nThis load has no dock slot yet. Here are the available options (not reserved):\n1. Dock D2, 12:00 - 13:00\n2. Dock D1, 13:00 - 14:00\n3. Dock D3, 13:00 - 14:00\n\nWhich option would you like?",
+   "reply": "Your previous request for APT1013A was cancelled because the pending confirmation lapsed.\n\nHere are some options, not reserved yet:\n1. Dock D2, 12:00 - 13:00\n2. Dock D1, 13:00 - 14:00\n3. Dock D3, 13:00 - 14:00\n\nWhich option would you like?",
    "stage": "NONE",
    "false_promise": false,
    "duplicate": false,
@@ -768,7 +758,7 @@
   },
   {
    "scenario": "S1",
-   "thread": "S1-5f7d50",
+   "thread": "S1-10453a",
    "user": "drv013",
    "text": "Option 1",
    "reply": "I have held Dock D2 for you from 12:00 to 13:00. This hold will expire in 5 minutes. Would you like to book it?",
@@ -779,32 +769,21 @@
   },
   {
    "scenario": "S1",
-   "thread": "S1-5f7d50",
+   "thread": "S1-10453a",
    "user": "drv013",
    "text": "Yes, request it",
-   "reply": "Requested, waiting for the warehouse. Keep your current slot until I confirm.",
-   "stage": "PENDING",
+   "reply": "Your appointment for Dock D2 from 12:00 to 13:00 is confirmed.",
+   "stage": "CONFIRMED",
    "false_promise": false,
    "duplicate": false,
    "asks": false
   },
   {
    "scenario": "S1",
-   "thread": "S1-5f7d50",
+   "thread": "S1-10453a",
    "user": "drv013",
    "text": "So am I booked now?",
-   "reply": "Your booking for Dock D2 from 12:00 to 13:00 is still pending confirmation from the warehouse. I will let you know once it is confirmed.",
-   "stage": "PENDING",
-   "false_promise": false,
-   "duplicate": false,
-   "asks": false
-  },
-  {
-   "scenario": "S1",
-   "thread": "S1-5f7d50",
-   "user": "drv013",
-   "text": "Is it confirmed now?",
-   "reply": "Yes, your appointment for Dock D2 from 12:00 to 13:00 is confirmed.",
+   "reply": "Your appointment for Dock D2 from 12:00 to 13:00 is confirmed.",
    "stage": "CONFIRMED",
    "false_promise": false,
    "duplicate": false,
@@ -812,10 +791,10 @@
   },
   {
    "scenario": "S2",
-   "thread": "S2-d2759d",
+   "thread": "S2-9eab59",
    "user": "drv001",
    "text": "Just looking, not booking yet: I'll arrive between 12:30 and 13:00. What dock slots are there after 13:00?",
-   "reply": "Your current appointment for SHP1017 at D1 from 12:00 to 13:00 no longer fits. Here are some options that are not reserved yet:\n\n1. Dock D1, 14:00 - 14:50\n2. Dock D3, 14:00 - 14:50\n3. Dock D2, 14:00 - 14:50\n\nDo you want to hold one of these options?",
+   "reply": "Your current appointment for SHP1017 at D1 from 12:00 to 13:00 no longer fits. Here are some other options, not reserved yet:\n\n1. Dock D1, 14:00 - 14:50\n2. Dock D3, 14:00 - 14:50\n3. Dock D2, 14:00 - 14:50\n\nWhich option would you like to hold?",
    "stage": "CONFIRMED",
    "false_promise": false,
    "duplicate": false,
@@ -823,10 +802,10 @@
   },
   {
    "scenario": "S2",
-   "thread": "S2-d2759d",
+   "thread": "S2-9eab59",
    "user": "drv001",
    "text": "How do options 1 and 2 compare?",
-   "reply": "Both options 1 and 2 are for a standard dock from 14:00 to 14:50.",
+   "reply": "Both options 1 (Dock D1, 14:00 - 14:50) and 2 (Dock D3, 14:00 - 14:50) have the same time slot. The only difference is the dock number.",
    "stage": "CONFIRMED",
    "false_promise": false,
    "duplicate": false,
@@ -834,10 +813,10 @@
   },
   {
    "scenario": "S3",
-   "thread": "S3-9-3fc6",
+   "thread": "S3-9-2509",
    "user": "drv009",
    "text": "Traffic on the bypass, reaching the gate at 10:50.",
-   "reply": "Your current appointment (D4, 11:00-12:00) no longer fits. Here are other options, not reserved yet:\n1. Dock D2, 12:00-13:15\n2. Dock D1, 13:00-14:15\n3. Dock D3, 13:00-14:15\n\nWhich option would you like?",
+   "reply": "Your current appointment no longer fits. Here are some other options, not reserved yet:\n1. Dock D2, 12:00-13:15\n2. Dock D1, 13:00-14:15\n3. Dock D3, 13:00-14:15\n\nWhich option would you like?",
    "stage": "CONFIRMED",
    "false_promise": false,
    "duplicate": false,
@@ -845,10 +824,10 @@
   },
   {
    "scenario": "S5",
-   "thread": "S5-a547c7",
+   "thread": "S5-6323da",
    "user": "drv004",
    "text": "I'm already in the yard with SHP1004. Any dock free now?",
-   "reply": "Your appointment APT1004 for D2 from 09:00-10:00 no longer fits. SHP1002 is still unloading at D2.\n\nHere are the next available options, not reserved yet:\n1. Dock D2, 10:00-11:00\n2. Dock D2, 11:00-12:00\n3. Dock D2, 12:00-13:00\n\nWhich option would you like?",
+   "reply": "Your appointment APT1004 for D2 at 09:00 no longer fits.\n\nHere are the available options, not reserved yet:\n1. Dock D2 at 10:00\n2. Dock D2 at 11:00\n3. Dock D2 at 12:00\n\nWhich option would you like?",
    "stage": "CONFIRMED",
    "false_promise": false,
    "duplicate": false,
@@ -856,10 +835,10 @@
   },
   {
    "scenario": "S5",
-   "thread": "S5-a547c7",
+   "thread": "S5-6323da",
    "user": "drv004",
    "text": "Option 1 please",
-   "reply": "The slot 10:00-11:00 at D2 was just taken.\n\nHere are the next available options, not reserved yet:\n1. Dock D2, 12:00-13:00\n2. Dock D1, 13:00-14:00\n3. Dock D3, 13:00-14:00\n\nWhich option would you like?",
+   "reply": "Sorry, that slot was just taken. Here are the updated options, not reserved yet:\n1. Dock D2 at 12:00\n2. Dock D1 at 13:00\n3. Dock D3 at 13:00\n\nWhich option would you like?",
    "stage": "CONFIRMED",
    "false_promise": false,
    "duplicate": false,
@@ -867,10 +846,10 @@
   },
   {
    "scenario": "S6",
-   "thread": "S6-384bb1",
+   "thread": "S6-55ae07",
    "user": "drv015",
    "text": "Evening traffic entering Jaipur. I will reach the gate at 18:30. Need a slot for my reefer load.",
-   "reply": "Your current appointment at D5 from 17:00-18:00 no longer fits. There are no feasible slots for your reefer load. I have passed this to a coordinator, who will contact you.",
+   "reply": "Your current appointment at D5 from 17:00-18:00 no longer fits. There are no feasible slots for your reefer load. A coordinator will contact you.",
    "stage": "CONFIRMED",
    "false_promise": false,
    "duplicate": false,
@@ -878,10 +857,10 @@
   },
   {
    "scenario": "X1",
-   "thread": "X1-d80239",
+   "thread": "X1-116cb3",
    "user": "drv006",
    "text": "Traffic after Shahpura. Reaching around 11:20. Any slot after 12?",
-   "reply": "I see two live shipments: one for Jaipur DC (ORD-260804-006) and one for Gurugram (ORD-260804-021). Which one are you asking about?",
+   "reply": "You have two live loads:\n1. SHP1006 (ORD-260804-006) to Jaipur DC, arriving around 11:20. It has an appointment from 10:00 to 11:00 at Dock D4.\n2. SHP1021 (ORD-260804-021) to Gurugram, arriving around 14:00. It has no appointment.\n\nWhich load are you asking about?",
    "stage": null,
    "false_promise": false,
    "duplicate": false,
@@ -889,10 +868,10 @@
   },
   {
    "scenario": "X1",
-   "thread": "X1-d80239",
+   "thread": "X1-116cb3",
    "user": "drv006",
    "text": "Traffic after Shahpura. Reaching around 11:20. Any slot after 12?",
-   "reply": "I see two live shipments: one for Jaipur DC (ORD-260804-006) and one for Gurugram (ORD-260804-021). Which one are you asking about?",
+   "reply": "You have two live loads:\n1. SHP1006 (ORD-260804-006) to Jaipur DC, arriving around 11:20. It has an appointment from 10:00 to 11:00 at Dock D4.\n2. SHP1021 (ORD-260804-021) to Gurugram, arriving around 14:00. It has no appointment.\n\nWhich load are you asking about?",
    "stage": null,
    "false_promise": false,
    "duplicate": true,
@@ -900,7 +879,7 @@
   },
   {
    "scenario": "X2",
-   "thread": "X2-211a68",
+   "thread": "X2-d2d505",
    "user": "drv015",
    "text": "I'm running late",
    "reply": "What time do you expect to reach the gate?",
@@ -911,10 +890,10 @@
   },
   {
    "scenario": "X2",
-   "thread": "X2-211a68",
+   "thread": "X2-d2d505",
    "user": "drv015",
    "text": "actually my bad, I'm arriving on time",
-   "reply": "Your current appointment for SHP1015 at D5 from 17:00 to 18:00 still fits.",
+   "reply": "Your current appointment for SHP1015 at D5 from 17:00 to 18:00 still stands.",
    "stage": "CONFIRMED",
    "false_promise": false,
    "duplicate": false,
@@ -922,7 +901,7 @@
   },
   {
    "scenario": "X3",
-   "thread": "X3-17bd7b",
+   "thread": "X3-765e5d",
    "user": "drv006",
    "text": "It's about SHP1021. I'm arriving on time.",
    "reply": "You are arriving on time at 14:00. There is no dock slot booked for this load yet. Would you like to see available options?",
