@@ -190,6 +190,8 @@ def test_eta_resolution_rules():
     assert (r.eta_hi[11:16], r.confidence) == ("12:00", "LOW") and r.needs_question
     r = resolve_eta(DriverMessage(intent="REPORT_DELAY", arrival_time="10:30", is_repair_estimate=True), now, plan)
     assert r.confidence == "LOW" and "reach the gate" in r.needs_question
+    r = resolve_eta(DriverMessage(intent="GENERAL_QUESTION", on_time=True), now, plan)
+    assert (r.eta_hi[11:16], r.confidence, r.needs_question) == ("11:00", "MEDIUM", None)
 
 
 def test_cannot_hold_options_the_driver_has_not_seen(make_intake, booking_api):

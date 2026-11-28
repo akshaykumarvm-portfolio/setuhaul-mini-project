@@ -5,6 +5,7 @@ Confidence rules (code, not model):
   * explicit range ("between 12:30 and 13:00")                -> MEDIUM, plan on the late edge
   * relative delay only ("late by one hour")                  -> LOW: ask for the arrival time
   * repair estimate ("tyre fixed in 30 min")                  -> LOW: a repair time is not an arrival
+  * on time, no clock time ("reaching on time")               -> MEDIUM at the planned time
 """
 from __future__ import annotations
 
@@ -28,6 +29,7 @@ class DriverMessage(BaseModel):
     arrival_window_start: str | None = Field(None, description="Start of a stated arrival range, HH:MM")
     arrival_window_end: str | None = Field(None, description="End of a stated arrival range, HH:MM")
     delay_minutes: int | None = Field(None, description="Delay stated relative to the plan, in minutes ('late by one hour' = 60)")
+    on_time: bool = Field(False, description="Driver says they will arrive as planned / on time / no delay, without giving a clock time")
     hedged: bool = Field(False, description="Driver sounds unsure (maybe, not sure, depends)")
     is_repair_estimate: bool = Field(False, description="The time given is for a repair/fix, not for arriving")
     cause: Literal["TRAFFIC", "BREAKDOWN", "WEATHER", "LATE_DEPARTURE", "LOADING_DELAY", "ROUTE_ISSUE", "OTHER"] | None = None
@@ -73,6 +75,9 @@ def resolve_eta(f: DriverMessage, msg_time: datetime, planned_eta: datetime | No
         return EtaResolution(eta_lo=fmt_ts(msg_time), eta_hi=fmt_ts(msg_time), confidence="LOW",
                              basis="repair estimate, not an arrival time",
                              needs_question="Once it's fixed, what time do you expect to reach the gate?")
+    if f.on_time and not f.delay_minutes and planned_eta:
+        return EtaResolution(eta_lo=fmt_ts(planned_eta), eta_hi=fmt_ts(planned_eta), confidence="MEDIUM",
+                             basis=f"driver says on time; plan {planned_eta:%H:%M}")
     if f.delay_minutes and planned_eta:
         t = planned_eta + timedelta(minutes=f.delay_minutes)
         return EtaResolution(eta_lo=fmt_ts(t), eta_hi=fmt_ts(t), confidence="LOW",

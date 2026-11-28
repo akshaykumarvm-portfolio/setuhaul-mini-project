@@ -26,7 +26,7 @@ from agent.timeutil import parse_ts
 from agent.tools import AgentContext
 
 log = logging.getLogger(__name__)
-ETA_FIELDS = ("arrival_time", "arrival_window_start", "arrival_window_end", "delay_minutes", "hedged",
+ETA_FIELDS = ("arrival_time", "arrival_window_start", "arrival_window_end", "delay_minutes", "on_time", "hedged",
               "is_repair_estimate", "cause", "cause_fixed", "latest_finish")
 FIXED_HANDOFF = ("I've passed this to the warehouse coordinator, who will contact you. "
                  "Keep your current slot until you hear from us.")
@@ -174,7 +174,7 @@ class Intake:
                   or (ships[0] if len(ships) == 1 else None))
         # ETA facts said before the load was known ("late by 45 min", then "the evening one") carry forward
         prev = prior_state.get("facts") or {}
-        if not any([f.arrival_time, f.arrival_window_start, f.delay_minutes, f.is_repair_estimate]):
+        if not any([f.arrival_time, f.arrival_window_start, f.delay_minutes, f.is_repair_estimate, f.on_time]):
             carried = {k: prev.get(k) for k in ETA_FIELDS if prev.get(k) not in (None, False)}
             if carried:
                 f = f.model_copy(update=carried)
