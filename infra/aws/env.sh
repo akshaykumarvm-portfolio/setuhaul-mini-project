@@ -7,7 +7,6 @@ export ACCOUNT_ID="$(aws sts get-caller-identity --query Account --output text)"
 export P=setuhaul
 export BUCKET="$P-data-$ACCOUNT_ID"
 export SNAPSHOT_KEY="snapshot/2026-08-04/setuhaul_schema_and_seed.sql"
-export DB_ID="$P-db"
 export CLUSTER="$P"
 export SERVICE="$P-booking"
 export ECR_REPO="$P-booking"

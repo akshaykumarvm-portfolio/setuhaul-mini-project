@@ -16,7 +16,7 @@ flowchart LR
   CF -->|"/api/*"| B["Booking service (FastAPI on ECS/EC2)<br/>sole writer of capacity"]
   B -->|"/chat: same token"| A["Agent on AgentCore Runtime<br/>intake workflow + LangChain agent"]
   A -->|"tool calls (X-Agent-Key + verified driver id)"| CF
-  B --> DB[("RDS PostgreSQL<br/>system of record")]
+  B --> DB[("PostgreSQL on the same EC2<br/>system of record")]
   A --> R[("Upstash Redis<br/>checkpoints, dedupe")]
   B --> R
   A --> OR["OpenRouter (LLM)"]

@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
-# ECS on EC2: one t3.micro container instance, one booking task (sole capacity writer). Safe to re-run.
+# ECS on EC2: one t3.micro container instance running one task with two containers:
+#   postgres  - the SetuHaul database (data on the instance's disk, /var/lib/setuhaul-pg)
+#   booking   - the booking service (sole capacity writer), talks to postgres over a bridge link
+# Safe to re-run.
 set -euo pipefail
 source "$(dirname "$0")/env.sh"
 trust() { echo "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"$1\"},\"Action\":\"sts:AssumeRole\"}]}"; }
@@ -7,13 +10,12 @@ role() {  # name service
   aws iam get-role --role-name "$1" >/dev/null 2>&1 || { aws iam create-role --role-name "$1" --assume-role-policy-document "$(trust "$2")" >/dev/null; sleep 8; }
 }
 
-log "Wait for RDS, then store DATABASE_URL"
-aws rds wait db-instance-available --db-instance-identifier "$DB_ID"
-EP=$(aws rds describe-db-instances --db-instance-identifier "$DB_ID" --query 'DBInstances[0].Endpoint.Address' --output text)
+log "Database password + DATABASE_URL in SSM (Postgres container on the instance)"
+if ! aws ssm get-parameter --name "/$P/DB_PASSWORD" >/dev/null 2>&1; then
+  aws ssm put-parameter --name "/$P/DB_PASSWORD" --type SecureString --value "$(python -c "import secrets,string;print(''.join(secrets.choice(string.ascii_letters+string.digits) for _ in range(32)))")" >/dev/null
+fi
 PW=$(aws ssm get-parameter --name "/$P/DB_PASSWORD" --with-decryption --query Parameter.Value --output text)
-aws ssm put-parameter --name "/$P/DATABASE_URL" --type SecureString --overwrite \
-  --value "postgresql://setuhaul_admin:$PW@$EP:5432/setuhaul?sslmode=require" >/dev/null
-echo "RDS endpoint $EP"
+aws ssm put-parameter --name "/$P/DATABASE_URL" --type SecureString --overwrite --value "postgresql://postgres:$PW@postgres:5432/setuhaul" >/dev/null
 
 log "IAM: instance role, task execution role, task role"
 role "$P-ecs-instance-role" ec2.amazonaws.com
@@ -55,7 +57,7 @@ aws ec2 start-instances --instance-ids "$IID" >/dev/null 2>&1 || true
 aws ec2 wait instance-running --instance-ids "$IID"
 echo "instance $IID"
 
-log "Task definition (no volumes: stateless; secrets from SSM; snapshot from S3)"
+log "Task definition (postgres + booking; secrets from SSM; snapshot from S3)"
 IMAGE="$ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com/$ECR_REPO:latest"
 # Phase 4: once Cognito / CloudFront / AgentCore exist, run with real auth and call the agent on AgentCore
 EXTRA_ENV=""
@@ -73,8 +75,19 @@ cat > "$TMPD/taskdef.json" <<EOF
 {"family":"$SERVICE","networkMode":"bridge","requiresCompatibilities":["EC2"],
  "executionRoleArn":"arn:aws:iam::$ACCOUNT_ID:role/$P-task-exec-role",
  "taskRoleArn":"arn:aws:iam::$ACCOUNT_ID:role/$P-task-role",
- "containerDefinitions":[{"name":"booking","image":"$IMAGE","essential":true,
-   "memory":700,"memoryReservation":450,
+ "volumes":[{"name":"pgdata","host":{"sourcePath":"/var/lib/setuhaul-pg"}}],
+ "containerDefinitions":[
+  {"name":"postgres","image":"public.ecr.aws/docker/library/postgres:16-alpine","essential":true,
+   "memory":300,"memoryReservation":150,
+   "command":["postgres","-c","shared_buffers=64MB","-c","max_connections=40"],
+   "portMappings":[{"containerPort":5432,"hostPort":5432,"protocol":"tcp"}],
+   "mountPoints":[{"sourceVolume":"pgdata","containerPath":"/var/lib/postgresql/data"}],
+   "secrets":[{"name":"POSTGRES_PASSWORD","valueFrom":"arn:aws:ssm:$AWS_REGION:$ACCOUNT_ID:parameter/$P/DB_PASSWORD"}],
+   "healthCheck":{"command":["CMD-SHELL","pg_isready -U postgres"],"interval":10,"timeout":5,"retries":5,"startPeriod":20},
+   "logConfiguration":{"logDriver":"awslogs","options":{"awslogs-group":"$LOG_GROUP","awslogs-region":"$AWS_REGION","awslogs-stream-prefix":"postgres"}}},
+  {"name":"booking","image":"$IMAGE","essential":true,
+   "memory":600,"memoryReservation":400,
+   "links":["postgres"],"dependsOn":[{"containerName":"postgres","condition":"HEALTHY"}],
    "portMappings":[{"containerPort":8000,"hostPort":8000,"protocol":"tcp"}],
    "environment":[{"name":"SNAPSHOT_URI","value":"s3://$BUCKET/$SNAPSHOT_KEY"},
                   {"name":"AWS_REGION","value":"$AWS_REGION"},

@@ -7,7 +7,7 @@ Driver delay conversations + dock re-slotting without infeasible or conflicting 
 
 | Phase | Scope | State |
 | --- | --- | --- |
-| 1 | Skeleton, Postgres schema + snapshot loader, migrations, simulated clock, pinned versions | done; **deployed** (RDS + S3), see [infra/README.md](infra/README.md) |
+| 1 | Skeleton, Postgres schema + snapshot loader, migrations, simulated clock, pinned versions | done; **deployed** (Postgres on EC2 + S3), see [infra/README.md](infra/README.md) |
 | 2 | Booking service: feasibility, quotes, holds, requests, confirm/reject, escalate, sweeper, integrity test | done; **deployed** on ECS/EC2; test output in [docs/evidence/phase2_test_output.txt](docs/evidence/phase2_test_output.txt) |
 | 3 | LangChain agent, intake, middleware, Redis checkpointer, LangSmith, AgentCore entrypoint | done (local); deployed on AgentCore in phase 4; output in [docs/evidence/phase3_test_output.txt](docs/evidence/phase3_test_output.txt) |
 | 4 | React driver chat + ops console, Cognito, CloudFront, AgentCore | done; **deployed**; output in [docs/evidence/phase4_test_output.txt](docs/evidence/phase4_test_output.txt) |
@@ -18,9 +18,9 @@ Driver delay conversations + dock re-slotting without infeasible or conflicting 
 
 | Spec | Now | Why |
 | --- | --- | --- |
-| SQLite (WAL) file owned by the booking service | **Amazon RDS for PostgreSQL** | Managed system of record; no data on the app host |
+| SQLite (WAL) file owned by the booking service | **PostgreSQL 16** (container beside the booking service on the EC2 instance) | Row locks and partial unique indexes for the race guarantees; no extra paid database service |
 | `BEGIN IMMEDIATE` single-writer lock | Transaction + `SELECT … FOR UPDATE` on the claimed slots (slot-id order), feasibility re-checked under the lock | Postgres equivalent; the same partial unique indexes are the last guard |
-| DB file on the host, backed up to S3 | Supplied snapshot in a **private S3 bucket**, read into memory and loaded into RDS on first start | Nothing stored on EC2 |
+| DB file on the host, backed up to S3 | Supplied snapshot in a **private S3 bucket**, read into memory and loaded into Postgres on first start | The database can always be rebuilt from the snapshot |
 | `slot_holds` only | `slot_holds` + `slot_hold_claims` (one row per slot) | A hold for a multi-slot unload (A6) must cover several slots while keeping one active hold per shipment |
 | Slot is free if no appointment row sits on it | A booking occupies its dock for its **real unload time**, even past its slot | APT1009 (75 min in a 60-min slot on D4 11:00) unloads until 12:15, so D4 12:00 is *not* free. The spec's own example ("D2 or D4 at 12:00" for SHP1006) would have promised a busy dock |
 | ETA = latest update | Records stamped after the simulated "now" are ignored; a driver update recorded by the system wins a tie | The snapshot holds 09:35+ updates; without this a new driver ETA lost to a "future" seed row |
@@ -90,7 +90,7 @@ Browser (React)  --HTTPS-->  CloudFront  --/*-->      S3 (private, OAC)         
                                                          | LangChain agent; reads secrets from SSM
                                                          | calls the booking API via CloudFront with X-Agent-Key
                                                          v
-                                         RDS Postgres (private)    Upstash Redis    OpenRouter    LangSmith
+                                         Postgres (same EC2, private)    Upstash Redis    OpenRouter    LangSmith
 ```
 
 | Role | Can | Cannot |

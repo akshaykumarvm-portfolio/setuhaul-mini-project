@@ -1,6 +1,6 @@
 # Booking service: exactly ONE running task (it is the only service that writes capacity).
-# No data is baked in and nothing is stored on the host: the snapshot is read from S3
-# into memory on first start and loaded into RDS Postgres.
+# No data is baked in: the snapshot is read from S3 into memory on first start and loaded into
+# Postgres (a sibling container in the same ECS task, see infra/aws/30_ecs.sh).
 FROM python:3.12-slim
 WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
